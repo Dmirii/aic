@@ -153,13 +153,15 @@ class YandexDiskDiagnosticTests(unittest.TestCase):
         self.assertEqual(result.code, "DISK_OK")
         self.assertTrue(result.ok)
 
-    def test_propfind_uses_fixed_url_and_depth_header(self) -> None:
+    def test_propfind_matches_connector_body_and_headers(self) -> None:
         seen: dict[str, object] = {}
 
         def handler(request: httpx.Request) -> httpx.Response:
             seen["method"] = request.method
             seen["url"] = str(request.url)
             seen["depth"] = request.headers.get("Depth")
+            seen["content_type"] = request.headers.get("Content-Type")
+            seen["body"] = request.content
             return httpx.Response(207, request=request)
 
         result = diagnose_yandex_disk(
@@ -172,6 +174,8 @@ class YandexDiskDiagnosticTests(unittest.TestCase):
         self.assertEqual(seen["method"], "PROPFIND")
         self.assertEqual(seen["url"], "https://webdav.yandex.ru/")
         self.assertEqual(seen["depth"], "1")
+        self.assertIn("application/xml", str(seen["content_type"]))
+        self.assertIn(b"<d:propfind", seen["body"])
 
     def test_unauthorized_is_categorized_as_auth_rejection(self) -> None:
         result = diagnose_yandex_disk(
@@ -201,7 +205,16 @@ class YandexDiskDiagnosticTests(unittest.TestCase):
         )
         self.assertEqual(result.code, "DISK_REDIRECT_BLOCKED")
 
-    def test_unexpected_status_is_categorized(self) -> None:
+    def test_http_200_is_accepted_as_success(self) -> None:
+        result = diagnose_yandex_disk(
+            "owner",
+            "local-test-app-password",
+            enabled=True,
+            transport=self._transport(200),
+        )
+        self.assertEqual(result.code, "DISK_OK")
+
+    def test_unexpected_status_is_categorized_and_shown(self) -> None:
         result = diagnose_yandex_disk(
             "owner",
             "local-test-app-password",
@@ -209,6 +222,8 @@ class YandexDiskDiagnosticTests(unittest.TestCase):
             transport=self._transport(500),
         )
         self.assertEqual(result.code, "DISK_HTTP_ERROR")
+        self.assertIn("500", result.message)
+        self.assertNotIn("local-test-app-password", result.message)
 
     def test_missing_credentials_do_not_request(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
