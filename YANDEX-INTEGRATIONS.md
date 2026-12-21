@@ -52,29 +52,33 @@ AIC_YANDEX_DISK_APP_PASSWORD=значение_только_в_локальном
 - До первого явного чтения сервис показывает «настроен · не проверен». При запуске AIC не устанавливает соединение и не выполняет фоновой опрос. После успешного чтения статус обновится; ошибка показывается нейтральным фиксированным сообщением.
 - `/v1/status/public` использует схему v3 и включает только `yandex_mail`/`yandex_disk` coarse states. Публичная панель принимает как v3, так и прежние v2 JSON-снимки. Не публикуйте более подробный локальный `/v1/status`.
 - Почта: при auth failure проверьте тип пароля приложения «Почта», имя аккаунта и разрешение IMAP. В корпоративном аккаунте ограничения протоколов может задавать администратор.
-- Диск: 401 означает проверить логин/пароль приложения WebDAV; 403 может означать отсутствие требуемого тарифа/разрешения. Внешние ответы, URL с секретами и тело ответа сервера намеренно не показываются.
+- Диск: 401 означает проверить логин/пароль приложения WebDAV; 403 может означать отсутствие требуемого тарифа/разрешения; **402 — подписки Яндекс 360 нет, истекла или не оплачена** (WebDAV доступен только с этим тарифом с 22.06.2026 — фактический ответ аккаунта владельца, проверено 2026-12-21). Внешние ответы, URL с секретами и тело ответа сервера намеренно не показываются.
 
 ## Диагностика
 
-Команда запускает read-only проверку подключения и печатает **только коды стадий** — без секретов, тел писем и содержимого файлов:
+Команда запускает read-only проверку подключения и печатает **только коды стадий** — без секретов, тел писем и содержимого файлов. У владельца отключён Execution Policy, поэтому все команды — в расширенном формате:
 
 ```powershell
-.\run.ps1 -DiagnoseYandex
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\local-assistant-core\run.ps1" -DiagnoseYandex
 ```
+
+(Тот же приём для Mail.ru: `... -File "$env:USERPROFILE\local-assistant-core\run.ps1" -DiagnoseMailru`.)
 
 Проверяется Почта (`AIC_YANDEX_MAIL_*`: IMAP-вход, read-only INBOX, metadata-only UID SEARCH) и Диск (`AIC_YANDEX_DISK_*`: один PROPFIND к `https://webdav.yandex.ru/`). Команда не отправляет письма, не изменяет флаги и не читает содержимое файлов.
 
 Коды Почты: `MAIL_DISABLED`, `MAIL_CONFIG_MISSING`, `MAIL_CONFIG_INVALID`, `MAIL_DNS_FAILURE`, `MAIL_CONNECT_TIMEOUT`, `MAIL_CONNECT_REFUSED`, `MAIL_TLS_CERTIFICATE_FAILURE`, `MAIL_TLS_HANDSHAKE_FAILURE`, `MAIL_NETWORK_FAILURE`, `MAIL_CONNECT_FAILURE`, `MAIL_AUTH_REJECTED`, `MAIL_AUTH_TIMEOUT`, `MAIL_AUTH_TLS_FAILURE`, `MAIL_AUTH_NETWORK_FAILURE`, `MAIL_AUTH_FAILURE`, `MAIL_INBOX_OPEN_FAILED`, `MAIL_UID_SEARCH_FAILED`, `MAIL_OK`.
 
-Коды Диска: `DISK_DISABLED`, `DISK_CONFIG_MISSING`, `DISK_CONFIG_INVALID`, `DISK_DNS_FAILURE`, `DISK_TIMEOUT`, `DISK_CONNECT_REFUSED`, `DISK_TLS_CERTIFICATE_FAILURE`, `DISK_TLS_HANDSHAKE_FAILURE`, `DISK_NETWORK_FAILURE`, `DISK_CONNECT_FAILURE`, `DISK_AUTH_REJECTED` (HTTP 401), `DISK_FORBIDDEN` (HTTP 403 — вероятно, отсутствие тарифа Яндекс 360), `DISK_REDIRECT_BLOCKED`, `DISK_HTTP_ERROR` (показывает сам неожиданный код, например `HTTP 405`), `DISK_OK` (HTTP 200/207). PROPFIND отправляется с теми же телом и заголовками, что и коннектор.
+Коды Диска: `DISK_DISABLED`, `DISK_CONFIG_MISSING`, `DISK_CONFIG_INVALID`, `DISK_DNS_FAILURE`, `DISK_TIMEOUT`, `DISK_CONNECT_REFUSED`, `DISK_TLS_CERTIFICATE_FAILURE`, `DISK_TLS_HANDSHAKE_FAILURE`, `DISK_NETWORK_FAILURE`, `DISK_CONNECT_FAILURE`, `DISK_AUTH_REJECTED` (HTTP 401), `DISK_PAYMENT_REQUIRED` (HTTP 402 — нет/не оплачена подписка Яндекс 360), `DISK_FORBIDDEN` (HTTP 403 — отсутствие тарифа/разрешения), `DISK_REDIRECT_BLOCKED`, `DISK_HTTP_ERROR` (показывает сам неожиданный код, например `HTTP 405`), `DISK_OK` (HTTP 200/207). PROPFIND отправляется с теми же телом и заголовками, что и коннектор.
 
-Как читать: `*_CONNECT_*` / `*_DNS_*` / `*_TLS_*` / `DISK_TIMEOUT` — сеть и TLS (в том числе возможное влияние VPN); `*_AUTH_REJECTED` — логин/пароль приложения; `DISK_FORBIDDEN` — тариф/разрешения; `*_OK` — подключение работает.
+Как читать: `*_CONNECT_*` / `*_DNS_*` / `*_TLS_*` / `DISK_TIMEOUT` — сеть и TLS (в том числе возможное влияние VPN); `*_AUTH_REJECTED` — логин/пароль приложения; `DISK_PAYMENT_REQUIRED` / `DISK_FORBIDDEN` — тариф Яндекс 360; `*_OK` — подключение работает.
 
 **Сетевое окружение владельца (проверено 2026-12-21):** на рабочей машине используется **Zoog VPN**, и она же — источник проблемы с почтой:
 - A/B-тест: VPN **вкл** → `MAIL_TLS_HANDSHAKE_FAILURE` (у Mail.ru — «НЕТ СВЯЗИ»); VPN **выкл** → `MAIL_OK`, `PREFLIGHT_OK`, карточки «НА СВЯЗИ».
 - Смена сервера (**Нидерланды + WireGuard**) **не помогает** — ломает сам туннель: порт 993 (IMAP-TLS) через VPN не проходит, порт 443 отвечает.
 - Zoog официально советует российские сервисы через свой VPN не гонять; коннекторы AIC идут напрямую (`trust_env=False`, мимо системного прокси) — это осознанная защита.
 - **Рабочий режим AIC: с выключенным VPN.** Для Google/удалённого доступа/Telegram/поиска настраивается split tunneling Zoog (в туннеля исключается python AIC); итог настройки — в `NEXT-AGENT-HANDOFF.md`.
+
+**Итог диагностики Диска (2026-12-21):** `HTTP 402 Payment Required` — не сеть и не VPN: аккаунт владельца обращается к WebDAV без активной подписки Яндекс 360 (WebDAV — только в тарифах с 22.06.2026). Технически коннектор и диагностика теперь различают `disk_payment_required`/`DISK_PAYMENT_REQUIRED`. Решение за владельцем: подписка (платно — требуется явное разрешение по бюджетному правилу) или отказ от Диска.
 
 ## Проверка
 
@@ -92,4 +96,5 @@ AIC_YANDEX_DISK_APP_PASSWORD=значение_только_в_локальном
 - [Настройка WebDAV для Яндекс Диска](https://yandex.ru/support/disk/webdav)
 - [Yandex Disk WebDAV (англ.; тарифные условия)](https://yandex.com/support/disk/webdav)
 - [Почтовые клиенты: IMAP и пароль приложения](https://yandex.com/support/yandex-360/customers/mail/en/mail-clients/others)
+- [Подключение Диска по WebDAV — тариф Яндекс 360](https://yandex.ru/support/yandex-360/customers/disk/web/ru/webdav)
 - [Администраторские ограничения почтовых протоколов Яндекс 360](https://yandex.ru/support/yandex-360/business/admin/ru/mail/email-clients/index.html)
