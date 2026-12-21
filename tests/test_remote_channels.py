@@ -406,7 +406,9 @@ class TelegramAdapterTests(unittest.TestCase):
         self.assertEqual(len(session_ids), 1)
         self.assertNotIn("24680", session_ids[0])
         model_input = str(self.model.calls[0])
-        self.assertIn("текстового диалога", model_input)
+        self.assertIn("удалённый помощник AIC", model_input)
+        self.assertNotIn("только в рамках текстового диалога", model_input)
+        self.assertIn("голосовой заметкой", model_input)
         self.assertNotIn("owner_profile", model_input)
 
     def test_enabled_local_voice_replies_upload_an_opus_voice_note(self) -> None:
