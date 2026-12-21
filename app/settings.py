@@ -36,6 +36,12 @@ def _boolean(name: str, default: bool = False) -> bool:
     raise ValueError(f"{name} must be true or false")
 
 
+def _explicitly_disabled(name: str) -> bool:
+    """True only when the flag line exists and states off (false/0 or an emptied value)."""
+    raw = os.getenv(name)
+    return raw is not None and raw.strip().lower() in {"", "0", "false"}
+
+
 def _database_path() -> Path:
     raw = Path(os.getenv("ASSISTANT_DB_PATH", str(PROJECT_ROOT / "data" / "assistant.sqlite3"))).expanduser()
     if not raw.is_absolute():
@@ -214,7 +220,11 @@ class Settings:
         if yandex_mail_imap_host not in {"imap.ya.ru", "imap.yandex.ru"}:
             raise ValueError("AIC_YANDEX_MAIL_IMAP_HOST must be imap.ya.ru or imap.yandex.ru")
         yandex_mail_fields_present = any((yandex_mail_enabled, yandex_mail_address, yandex_mail_app_password))
-        if yandex_mail_fields_present and not all((yandex_mail_enabled, yandex_mail_address, yandex_mail_app_password)):
+        if (
+            yandex_mail_fields_present
+            and not all((yandex_mail_enabled, yandex_mail_address, yandex_mail_app_password))
+            and not _explicitly_disabled("AIC_YANDEX_MAIL_ENABLED")
+        ):
             raise ValueError(
                 "AIC_YANDEX_MAIL_ENABLED=true, AIC_YANDEX_MAIL_ADDRESS and "
                 "AIC_YANDEX_MAIL_APP_PASSWORD must be configured together"
@@ -235,7 +245,11 @@ class Settings:
         ):
             raise ValueError("AIC_YANDEX_DISK_APP_PASSWORD contains unsupported characters")
         yandex_disk_fields_present = any((yandex_disk_enabled, yandex_disk_login, yandex_disk_app_password))
-        if yandex_disk_fields_present and not all((yandex_disk_enabled, yandex_disk_login, yandex_disk_app_password)):
+        if (
+            yandex_disk_fields_present
+            and not all((yandex_disk_enabled, yandex_disk_login, yandex_disk_app_password))
+            and not _explicitly_disabled("AIC_YANDEX_DISK_ENABLED")
+        ):
             raise ValueError(
                 "AIC_YANDEX_DISK_ENABLED=true, AIC_YANDEX_DISK_LOGIN and "
                 "AIC_YANDEX_DISK_APP_PASSWORD must be configured together"

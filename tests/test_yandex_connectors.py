@@ -89,6 +89,31 @@ class YandexSettingsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     Settings.from_env()
 
+    def test_explicitly_disabled_yandex_services_ignore_stored_credentials(self) -> None:
+        for off_value in ("false", "0", ""):
+            with self.subTest(off_value=off_value):
+                env = {
+                    "AIC_YANDEX_MAIL_ENABLED": off_value,
+                    "AIC_YANDEX_MAIL_ADDRESS": "owner@yandex.example",
+                    "AIC_YANDEX_MAIL_APP_PASSWORD": MAIL_PASSWORD,
+                    "AIC_YANDEX_DISK_ENABLED": off_value,
+                    "AIC_YANDEX_DISK_LOGIN": "owner@yandex.example",
+                    "AIC_YANDEX_DISK_APP_PASSWORD": DISK_PASSWORD,
+                }
+                with patch.dict(os.environ, env, clear=True):
+                    settings = Settings.from_env()
+                self.assertFalse(settings.yandex_mail_enabled)
+                self.assertFalse(settings.yandex_disk_enabled)
+
+    def test_removed_enabled_flag_with_stored_credentials_still_fails_closed(self) -> None:
+        for env in (
+            {"AIC_YANDEX_DISK_LOGIN": "owner@yandex.example", "AIC_YANDEX_DISK_APP_PASSWORD": DISK_PASSWORD},
+            {"AIC_YANDEX_MAIL_ADDRESS": "owner@yandex.example", "AIC_YANDEX_MAIL_APP_PASSWORD": MAIL_PASSWORD},
+        ):
+            with self.subTest(keys=sorted(env)), patch.dict(os.environ, env, clear=True):
+                with self.assertRaises(ValueError):
+                    Settings.from_env()
+
 
 class FakeYandexIMAP:
     def __init__(self, messages: dict[int, dict[str, bytes]], *, uidvalidity: int = 41) -> None:
