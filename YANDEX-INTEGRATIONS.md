@@ -54,6 +54,24 @@ AIC_YANDEX_DISK_APP_PASSWORD=значение_только_в_локальном
 - Почта: при auth failure проверьте тип пароля приложения «Почта», имя аккаунта и разрешение IMAP. В корпоративном аккаунте ограничения протоколов может задавать администратор.
 - Диск: 401 означает проверить логин/пароль приложения WebDAV; 403 может означать отсутствие требуемого тарифа/разрешения. Внешние ответы, URL с секретами и тело ответа сервера намеренно не показываются.
 
+## Диагностика
+
+Команда запускает read-only проверку подключения и печатает **только коды стадий** — без секретов, тел писем и содержимого файлов:
+
+```powershell
+.\run.ps1 -DiagnoseYandex
+```
+
+Проверяется Почта (`AIC_YANDEX_MAIL_*`: IMAP-вход, read-only INBOX, metadata-only UID SEARCH) и Диск (`AIC_YANDEX_DISK_*`: один PROPFIND к `https://webdav.yandex.ru/`). Команда не отправляет письма, не изменяет флаги и не читает содержимое файлов.
+
+Коды Почты: `MAIL_DISABLED`, `MAIL_CONFIG_MISSING`, `MAIL_CONFIG_INVALID`, `MAIL_DNS_FAILURE`, `MAIL_CONNECT_TIMEOUT`, `MAIL_CONNECT_REFUSED`, `MAIL_TLS_CERTIFICATE_FAILURE`, `MAIL_TLS_HANDSHAKE_FAILURE`, `MAIL_NETWORK_FAILURE`, `MAIL_CONNECT_FAILURE`, `MAIL_AUTH_REJECTED`, `MAIL_AUTH_TIMEOUT`, `MAIL_AUTH_TLS_FAILURE`, `MAIL_AUTH_NETWORK_FAILURE`, `MAIL_AUTH_FAILURE`, `MAIL_INBOX_OPEN_FAILED`, `MAIL_UID_SEARCH_FAILED`, `MAIL_OK`.
+
+Коды Диска: `DISK_DISABLED`, `DISK_CONFIG_MISSING`, `DISK_CONFIG_INVALID`, `DISK_DNS_FAILURE`, `DISK_TIMEOUT`, `DISK_CONNECT_REFUSED`, `DISK_TLS_CERTIFICATE_FAILURE`, `DISK_TLS_HANDSHAKE_FAILURE`, `DISK_NETWORK_FAILURE`, `DISK_CONNECT_FAILURE`, `DISK_AUTH_REJECTED` (HTTP 401), `DISK_FORBIDDEN` (HTTP 403 — вероятно, отсутствие тарифа Яндекс 360), `DISK_REDIRECT_BLOCKED`, `DISK_HTTP_ERROR`, `DISK_OK` (HTTP 207).
+
+Как читать: `*_CONNECT_*` / `*_DNS_*` / `*_TLS_*` / `DISK_TIMEOUT` — сеть и TLS (в том числе возможное влияние VPN); `*_AUTH_REJECTED` — логин/пароль приложения; `DISK_FORBIDDEN` — тариф/разрешения; `*_OK` — подключение работает.
+
+**Сетевое окружение владельца:** на рабочей машине используется **Zoog VPN**. Коннекторы Яндекса намеренно ходят напрямую (`trust_env=False`, мимо системного прокси). При подозрении на влияние VPN выполните `.\run.ps1 -DiagnoseYandex` дважды — с включённым и отключённым VPN — и сравните коды. Тот же приём применим к `.\run.ps1 -DiagnoseMailru` для Mail.ru.
+
 ## Проверка
 
 Без учётных данных из Arena:

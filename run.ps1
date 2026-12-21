@@ -1,5 +1,6 @@
 param(
-    [switch]$DiagnoseMailru
+    [switch]$DiagnoseMailru,
+    [switch]$DiagnoseYandex
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,6 +54,12 @@ if (-not (Test-Path $python)) {
 if ($DiagnoseMailru) {
     Write-Host 'Running read-only Mail.ru IMAP preflight; no message bodies will be fetched and no email will be sent.'
     & $python -m app.mailru_diagnostic
+    exit $LASTEXITCODE
+}
+
+if ($DiagnoseYandex) {
+    Write-Host 'Running read-only Yandex diagnostics (IMAP login and WebDAV PROPFIND); no bodies, no writes, no secrets are shown.'
+    & $python -m app.yandex_diagnostic
     exit $LASTEXITCODE
 }
 
