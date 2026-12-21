@@ -677,6 +677,8 @@ def create_app(
             status_code = 413
         elif error.code == "disk_unsupported_type":
             status_code = 415
+        elif error.code == "disk_payment_required":
+            status_code = 402
         else:
             status_code = 503
         return HTTPException(status_code=status_code, detail=error.user_message)

@@ -59,6 +59,10 @@ _MESSAGES = {
     "DISK_CONNECT_FAILURE": "The Yandex WebDAV connection failed; low-level details are suppressed.",
     "DISK_AUTH_REJECTED": "Yandex rejected the WebDAV login; check the local app password of type «Файлы WebDAV» and the login.",
     "DISK_FORBIDDEN": "Yandex denied WebDAV access (HTTP 403); check the Yandex 360 plan and the app password locally.",
+    "DISK_PAYMENT_REQUIRED": (
+        "Yandex requires a Yandex 360 subscription for WebDAV (HTTP 402); "
+        "check the subscription status of the AIC Yandex account locally."
+    ),
     "DISK_REDIRECT_BLOCKED": "Yandex WebDAV returned a redirect; AIC did not follow it.",
     "DISK_OK": "Yandex WebDAV PROPFIND succeeded (HTTP 200/207); no file content was read.",
 }
@@ -253,6 +257,8 @@ def diagnose_yandex_disk(
         return _outcome("DISK_AUTH_REJECTED")
     if status == 403:
         return _outcome("DISK_FORBIDDEN")
+    if status == 402:
+        return _outcome("DISK_PAYMENT_REQUIRED")
     if 300 <= status < 400:
         return _outcome("DISK_REDIRECT_BLOCKED")
     return DiagnosticOutcome(

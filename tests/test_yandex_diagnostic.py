@@ -196,6 +196,18 @@ class YandexDiskDiagnosticTests(unittest.TestCase):
         )
         self.assertEqual(result.code, "DISK_FORBIDDEN")
 
+    def test_payment_required_402_names_the_tariff_and_shows_the_status(self) -> None:
+        result = diagnose_yandex_disk(
+            "owner",
+            "local-test-app-password",
+            enabled=True,
+            transport=self._transport(402),
+        )
+        self.assertEqual(result.code, "DISK_PAYMENT_REQUIRED")
+        self.assertIn("402", result.message)
+        self.assertIn("Yandex 360", result.message)
+        self.assertNotIn("local-test-app-password", result.message)
+
     def test_redirect_is_not_followed(self) -> None:
         result = diagnose_yandex_disk(
             "owner",

@@ -88,6 +88,10 @@ _ERROR_MESSAGES = {
         "Яндекс Диск запретил WebDAV-доступ. Проверьте тариф Яндекс 360 и пароль приложения "
         "типа «Файлы WebDAV» аккаунта Яндекса для AIC."
     ),
+    "disk_payment_required": (
+        "Яндекс Диск требует подписку Яндекс 360 для WebDAV (HTTP 402). "
+        "Проверьте статус подписки аккаунта Яндекса для AIC: она отсутствует, истекла или не оплачена."
+    ),
     "disk_not_found": "Указанный путь на Яндекс Диске не найден.",
     "disk_unsupported_type": "AIC читает с Яндекс Диска только текстовые TXT, MD, CSV и JSON-файлы.",
     "disk_file_too_large": "Файл превышает безопасный лимит чтения AIC и не был передан модели.",
@@ -476,6 +480,8 @@ class YandexDiskReader:
                         raise YandexConnectorError("disk_auth_rejected")
                     if status == 403:
                         raise YandexConnectorError("disk_forbidden")
+                    if status == 402:
+                        raise YandexConnectorError("disk_payment_required")
                     if status == 404:
                         raise YandexConnectorError("disk_not_found")
                     if status not in expected_statuses:

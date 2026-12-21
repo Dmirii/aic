@@ -285,6 +285,14 @@ class YandexDiskReaderTests(unittest.TestCase):
         self.assertEqual(len(self.requests), 1)
         self.assertEqual(self.requests[0].url.host, YANDEX_WEBDAV_HOST)
 
+    def test_payment_required_402_is_a_tariff_problem_not_a_network_problem(self) -> None:
+        reader = self._reader(lambda _request: httpx.Response(402))
+        with self.assertRaises(YandexConnectorError) as caught:
+            reader.list_folder("/")
+        self.assertEqual(caught.exception.code, "disk_payment_required")
+        self.assertIn("Яндекс 360", caught.exception.user_message)
+        self.assertEqual(len(self.requests), 1)
+
     def test_path_traversal_and_remote_href_hosts_are_rejected(self) -> None:
         for path in ("../secret.txt", "/a/../../secret.txt", "//attacker.invalid/file", "\\\\server\\share"):
             with self.subTest(path=path), self.assertRaises(YandexConnectorError):
