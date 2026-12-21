@@ -442,6 +442,10 @@ class TelegramAdapterTests(unittest.TestCase):
         self.assertIn(TEST_OGG_OPUS, requests[0].content)
         self.assertEqual(synthesizer.texts, ["remote reply 1"])
         self.assertEqual(self.store.get_remote_inbound_event("telegram", "11")["status"], "sent")
+        self.assertEqual(
+            adapter.snapshot()["voice_diagnostic"],
+            {"stage": "telegram_send_voice", "code": "voice_sent", "outcome": "voice_sent"},
+        )
 
     def test_unavailable_local_voice_falls_back_to_text(self) -> None:
         sent: list[httpx.Request] = []
@@ -467,6 +471,10 @@ class TelegramAdapterTests(unittest.TestCase):
         self.assertTrue(sent[0].url.path.endswith("/sendMessage"))
         self.assertEqual(json.loads(sent[0].content)["text"], "remote reply 1")
         self.assertEqual(self.store.get_remote_inbound_event("telegram", "12")["status"], "sent")
+        self.assertEqual(
+            adapter.snapshot()["voice_diagnostic"],
+            {"stage": "synthesis", "code": "speech_unavailable", "outcome": "text_fallback_sent"},
+        )
 
     def test_telegram_voice_rejection_falls_back_to_text(self) -> None:
         requests: list[httpx.Request] = []
@@ -497,6 +505,80 @@ class TelegramAdapterTests(unittest.TestCase):
         self.assertEqual(json.loads(requests[1].content)["text"], "remote reply 1")
         self.assertEqual(len(self.model.calls), 1)
         self.assertEqual(self.store.get_remote_inbound_event("telegram", "13")["status"], "sent")
+        self.assertEqual(
+            adapter.snapshot()["voice_diagnostic"],
+            {"stage": "telegram_send_voice", "code": "voice_rejected", "outcome": "text_fallback_sent"},
+        )
+
+    def test_invalid_synthesizer_audio_records_validation_and_falls_back(self) -> None:
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": 15}})
+
+        settings = replace(self.settings, telegram_voice_replies_enabled=True)
+        adapter = self._adapter(
+            handler,
+            settings=settings,
+            speech_synthesizer=FakeSpeechSynthesizer(audio=b"not-an-ogg-file"),
+        )
+        update = {
+            "update_id": 15,
+            "message": {
+                "message_id": 12,
+                "date": 1,
+                "chat": {"id": 24680, "type": "private"},
+                "from": {"id": 24680},
+                "text": "invalid audio diagnostic",
+            },
+        }
+        self.assertTrue(asyncio.run(adapter._process_update(update)))
+        self.assertEqual([request.url.path.rsplit("/", 1)[-1] for request in requests], ["sendMessage"])
+        self.assertEqual(
+            adapter.snapshot()["voice_diagnostic"],
+            {"stage": "audio_validation", "code": "invalid_ogg_opus", "outcome": "text_fallback_sent"},
+        )
+
+    def test_voice_diagnostic_survives_a_later_connected_poll(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": 16}})
+
+        settings = replace(self.settings, telegram_voice_replies_enabled=True)
+        adapter = self._adapter(handler, settings=settings, speech_synthesizer=FakeSpeechSynthesizer())
+        update = {
+            "update_id": 16,
+            "message": {
+                "message_id": 13,
+                "date": 1,
+                "chat": {"id": 24680, "type": "private"},
+                "from": {"id": 24680},
+                "text": "voice then polling",
+            },
+        }
+
+        async def scenario() -> None:
+            stop = asyncio.Event()
+            batches = 0
+
+            async def get_updates(_offset: int | None) -> list[dict[str, object]]:
+                nonlocal batches
+                batches += 1
+                if batches == 1:
+                    return [update]
+                stop.set()
+                return []
+
+            adapter._get_updates = get_updates
+            await adapter.run(stop)
+
+        asyncio.run(scenario())
+        snapshot = adapter.snapshot()
+        self.assertEqual(snapshot["last_result"], "connected")
+        self.assertEqual(
+            snapshot["voice_diagnostic"],
+            {"stage": "telegram_send_voice", "code": "voice_sent", "outcome": "voice_sent"},
+        )
 
     def test_uncertain_voice_upload_does_not_send_duplicate_text_fallback(self) -> None:
         requests: list[str] = []
@@ -525,6 +607,10 @@ class TelegramAdapterTests(unittest.TestCase):
         self.assertEqual(requests, ["sendVoice"])
         self.assertEqual(self.store.get_remote_inbound_event("telegram", "14")["status"], "reply_ready")
         self.assertEqual(len(self.model.calls), 1)
+        self.assertEqual(
+            adapter.snapshot()["voice_diagnostic"],
+            {"stage": "telegram_send_voice", "code": "send_voice_timeout", "outcome": "upload_uncertain"},
+        )
 
     def test_non_allowlisted_group_commands_and_media_are_never_passed_to_model(self) -> None:
         sent: list[dict[str, object]] = []

@@ -30,6 +30,11 @@ class PublicStatusTests(unittest.TestCase):
                     "running": True,
                     "last_result": "connected",
                     "user_id": 123456789,
+                    "voice_diagnostic": {
+                        "stage": "piper",
+                        "code": "private-voice-diagnostic-marker",
+                        "outcome": "text_fallback_sent",
+                    },
                 },
                 "mailru": {
                     "configured": True,
@@ -70,6 +75,7 @@ class PublicStatusTests(unittest.TestCase):
             "private-address-marker",
             "private-yandex-address",
             "private-yandex-path",
+            "private-voice-diagnostic-marker",
             "123456789",
             "requests_today",
             "messages",
