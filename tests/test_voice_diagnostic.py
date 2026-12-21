@@ -67,6 +67,59 @@ class LocalVoiceDiagnosticTests(unittest.TestCase):
         self.assertNotIn("private-message-marker", str(error))
         self.assertNotIn(str(voice), str(error))
 
+    def test_windows_native_piper_crash_is_classified_for_both_exit_code_forms(self) -> None:
+        for returncode in (3221226505, -1073740791):
+            with self.subTest(returncode=returncode), TemporaryDirectory() as directory:
+                voice = Path(directory) / "voice.onnx"
+                voice.write_bytes(b"model")
+                synthesizer = PiperVoiceSynthesizer(binary="piper", voice=str(voice))
+                executables = {"piper": "/opt/piper/piper", "ffmpeg": "/usr/bin/ffmpeg"}
+                fake_os = SimpleNamespace(name="nt", environ={})
+                calls: list[list[str]] = []
+
+                def fake_run(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+                    calls.append(args)
+                    return subprocess.CompletedProcess(args, returncode, stderr=b"private-native-marker")
+
+                with (
+                    patch("app.tts.os", fake_os),
+                    patch("app.tts.shutil.which", side_effect=lambda name: executables.get(name)),
+                    patch("app.tts.subprocess.run", side_effect=fake_run),
+                ):
+                    with self.assertRaises(SpeechSynthesisUnavailable) as caught:
+                        synthesizer.synthesize("private-message-marker")
+
+                self.assertEqual(caught.exception.stage, "piper")
+                self.assertEqual(caught.exception.code, "piper_native_crash")
+                self.assertEqual(caught.exception.exit_code, returncode)
+                self.assertEqual(len(calls), 1, "FFmpeg must not run after a Piper crash")
+                self.assertNotIn("private-native-marker", str(caught.exception))
+                self.assertNotIn("private-message-marker", str(caught.exception))
+
+    def test_native_crash_cli_message_is_safe_and_actionable(self) -> None:
+        error = SpeechSynthesisUnavailable(
+            "private-native-error",
+            stage="piper",
+            code="piper_native_crash",
+            exit_code=-1073740791,
+        )
+        output = io.StringIO()
+        with (
+            patch("app.voice_diagnostic.Settings.from_env", return_value=object()),
+            patch(
+                "app.voice_diagnostic._build_speech_synthesizer",
+                return_value=FakeSynthesizer(error=error),
+            ),
+            redirect_stdout(output),
+        ):
+            exit_code = main()
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("Result: piper_native_crash", output.getvalue())
+        self.assertIn("compatible Windows Piper runtime", output.getvalue())
+        self.assertNotIn("private-native-error", output.getvalue())
+        self.assertNotIn(TEST_VOICE_TEXT, output.getvalue())
+
     def test_ffmpeg_failure_is_a_separate_stage(self) -> None:
         with TemporaryDirectory() as directory:
             voice = Path(directory) / "voice.onnx"

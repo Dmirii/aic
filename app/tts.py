@@ -62,6 +62,20 @@ def is_bounded_ogg_opus(audio: object) -> bool:
     )
 
 
+_WINDOWS_NTSTATUS_STACK_BUFFER_OVERRUN = 0xC0000409
+
+
+def _piper_failure_code(returncode: int) -> str:
+    """Classify known native crashes without retaining process output."""
+    # Windows Python versions may report the same NTSTATUS as signed or unsigned.
+    if returncode in {
+        _WINDOWS_NTSTATUS_STACK_BUFFER_OVERRUN,
+        _WINDOWS_NTSTATUS_STACK_BUFFER_OVERRUN - 0x100000000,
+    }:
+        return "piper_native_crash"
+    return "piper_failed"
+
+
 def _encode_wave_to_opus(
     *,
     wave_path: Path,
@@ -386,7 +400,7 @@ class PiperVoiceSynthesizer:
                 raise SpeechSynthesisUnavailable(
                     "Piper did not produce audio; check the binary and voice model.",
                     stage="piper",
-                    code="piper_failed",
+                    code=_piper_failure_code(result.returncode),
                     exit_code=result.returncode,
                 )
             if not wave_path.is_file():

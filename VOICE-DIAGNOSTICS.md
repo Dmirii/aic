@@ -54,6 +54,7 @@ remote_channels.telegram.voice_diagnostic
 | Поле / код | Что это означает |
 |---|---|
 | `stage=piper`, `code=piper_*` | Сбой на этапе местного Piper; сырой stderr скрыт. |
+| `code=piper_native_crash` | Piper завершился с нативной Windows-ошибкой `0xC0000409`. Оба формата exit code (`3221226505` и `-1073740791`) распознаются автоматически; после краша FFmpeg не вызывается. Приложение может отправить текстовый fallback через Telegram, но voice note не создан. Попробуйте совместимый Windows Piper runtime. |
 | `stage=voice_model` | Не найдена настроенная `.onnx`-модель. Проверьте локально её наличие и companion `.onnx.json`; это ещё не проверка совместимости. |
 | `stage=ffmpeg`, `code=ffmpeg_*` | Piper/SAPI могли сработать, но FFmpeg/libopus не создал корректный файл. |
 | `stage=wave_validation` или `audio_validation` | WAV/OGG/Opus не прошёл безопасную проверку размера или формата. |

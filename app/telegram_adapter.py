@@ -115,7 +115,7 @@ class TelegramBotAdapter:
         if (
             isinstance(exit_code, int)
             and not isinstance(exit_code, bool)
-            and abs(exit_code) <= 2**31
+            and -(2**31) <= exit_code <= 0xFFFFFFFF
         ):
             self._voice_diagnostic["exit_code"] = exit_code
 

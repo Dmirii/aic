@@ -55,7 +55,9 @@ def _safe_token(value: object, fallback: str) -> str:
     return value if isinstance(value, str) and re.fullmatch(r"[a-z0-9_]{1,80}", value) else fallback
 
 
-def _stage_message(stage: str) -> str:
+def _stage_message(stage: str, code: str = "") -> str:
+    if code == "piper_native_crash":
+        return "Piper terminated with a Windows native error. Try a compatible Windows Piper runtime; raw stderr was suppressed."
     if stage == "piper":
         return "Piper failed; check the local binary and companion .onnx.json. Raw stderr was suppressed."
     if stage == "ffmpeg":
@@ -92,7 +94,11 @@ def main() -> int:
         print(f"Exit code: {result.exit_code}")
     if result.audio_bytes is not None:
         print(f"Audio bytes: {result.audio_bytes}")
-    print("OK: local OGG/Opus synthesis passed; Telegram delivery is still untested." if result.ok else _stage_message(result.stage))
+    print(
+        "OK: local OGG/Opus synthesis passed; Telegram delivery is still untested."
+        if result.ok
+        else _stage_message(result.stage, result.code)
+    )
     return 0 if result.ok else 1
 
 
