@@ -10,6 +10,7 @@ from typing import Any, Callable
 import httpx
 
 from .email_utils import normalize_mailbox_address
+from .yandex_connectors import _DAV_PROPFIND_BODY, YandexDiskReader
 
 
 _ALLOWED_IMAP_HOSTS = frozenset({"imap.ya.ru", "imap.yandex.ru"})
@@ -59,8 +60,7 @@ _MESSAGES = {
     "DISK_AUTH_REJECTED": "Yandex rejected the WebDAV login; check the local app password of type «Файлы WebDAV» and the login.",
     "DISK_FORBIDDEN": "Yandex denied WebDAV access (HTTP 403); check the Yandex 360 plan and the app password locally.",
     "DISK_REDIRECT_BLOCKED": "Yandex WebDAV returned a redirect; AIC did not follow it.",
-    "DISK_HTTP_ERROR": "Yandex WebDAV returned an unexpected HTTP status; details are suppressed.",
-    "DISK_OK": "Yandex WebDAV PROPFIND succeeded (HTTP 207); no file content was read.",
+    "DISK_OK": "Yandex WebDAV PROPFIND succeeded (HTTP 200/207); no file content was read.",
 }
 
 
@@ -203,7 +203,7 @@ def diagnose_yandex_disk(
     enabled: bool | None = None,
     transport: httpx.BaseTransport | None = None,
 ) -> DiagnosticOutcome:
-    """Bounded, read-only Yandex WebDAV probe: one PROPFIND against the fixed root URL."""
+    """Bounded, read-only WebDAV probe: one PROPFIND to the fixed root, same body and headers as the connector."""
     if enabled is None:
         enabled = _enabled_flag(os.environ.get("AIC_YANDEX_DISK_ENABLED"))
     if not enabled:
@@ -232,7 +232,8 @@ def diagnose_yandex_disk(
             response = client.request(
                 "PROPFIND",
                 _WEBDAV_URL,
-                headers={"Depth": "1"},
+                headers=YandexDiskReader._propfind_headers(depth="1"),
+                content=_DAV_PROPFIND_BODY,
             )
     except httpx.TimeoutException:
         return _outcome("DISK_TIMEOUT")
@@ -246,7 +247,7 @@ def diagnose_yandex_disk(
         return _outcome("DISK_CONNECT_FAILURE")
 
     status = response.status_code
-    if status == 207:
+    if status in {207, 200}:
         return _outcome("DISK_OK")
     if status == 401:
         return _outcome("DISK_AUTH_REJECTED")
@@ -254,7 +255,11 @@ def diagnose_yandex_disk(
         return _outcome("DISK_FORBIDDEN")
     if 300 <= status < 400:
         return _outcome("DISK_REDIRECT_BLOCKED")
-    return _outcome("DISK_HTTP_ERROR")
+    return DiagnosticOutcome(
+        code="DISK_HTTP_ERROR",
+        message=f"Yandex WebDAV returned unexpected HTTP status {status}; expected 200 or 207. Details are suppressed.",
+        ok=False,
+    )
 
 
 def main() -> int:
