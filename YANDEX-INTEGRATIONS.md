@@ -1,4 +1,4 @@
-# Подключение второго аккаунта Яндекса к AIC
+# Подключение аккаунта Яндекса для AIC
 
 ## Статус
 
@@ -15,13 +15,13 @@
 ```dotenv
 # Почта — включайте независимо от Диска
 AIC_YANDEX_MAIL_ENABLED=true
-AIC_YANDEX_MAIL_ADDRESS=ваш_адрес_второго_аккаунта
+AIC_YANDEX_MAIL_ADDRESS=ваш_адрес_аккаунта_aic
 AIC_YANDEX_MAIL_APP_PASSWORD=значение_только_в_локальном_env
 AIC_YANDEX_MAIL_IMAP_HOST=imap.ya.ru
 
 # Диск — можно включить отдельно
 AIC_YANDEX_DISK_ENABLED=true
-AIC_YANDEX_DISK_LOGIN=логин_второго_аккаунта
+AIC_YANDEX_DISK_LOGIN=логин_аккаунта_aic
 AIC_YANDEX_DISK_APP_PASSWORD=значение_только_в_локальном_env
 ```
 
