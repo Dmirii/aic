@@ -136,6 +136,9 @@ class Settings:
     mailru_max_automated_emails_per_day: int = 3
     remote_max_messages_per_minute: int = 6
     telegram_voice_replies_enabled: bool = False
+    tts_engine: str = "sapi"
+    piper_binary: str = "piper"
+    piper_voice: str | None = None
     telegram_web_search_enabled: bool = False
     search_provider_id: str = "disabled"
     searxng_base_url: str = "http://127.0.0.1:8888"
@@ -181,6 +184,13 @@ class Settings:
         telegram_voice_replies_enabled = _boolean("AIC_TELEGRAM_VOICE_REPLIES_ENABLED", False)
         if telegram_voice_replies_enabled and not telegram_bot_token:
             raise ValueError("AIC_TELEGRAM_VOICE_REPLIES_ENABLED requires a configured Telegram bot and user allowlist")
+        tts_engine = os.getenv("AIC_TTS_ENGINE", "sapi").strip().lower() or "sapi"
+        if tts_engine not in {"sapi", "piper"}:
+            raise ValueError("AIC_TTS_ENGINE must be \"sapi\" or \"piper\"")
+        piper_binary = os.getenv("AIC_PIPER_BIN", "").strip() or "piper"
+        piper_voice = os.getenv("AIC_PIPER_VOICE", "").strip() or None
+        if tts_engine == "piper" and not piper_voice:
+            raise ValueError("AIC_TTS_ENGINE=piper requires AIC_PIPER_VOICE with a local Piper voice model path")
         telegram_web_search_enabled = _boolean("AIC_TELEGRAM_WEB_SEARCH_ENABLED", False)
 
         mail_addresses = _mailbox_addresses("AIC_MAILRU_ADDRESS")
@@ -293,6 +303,9 @@ class Settings:
                 "AIC_REMOTE_MAX_MESSAGES_PER_MINUTE", 6, minimum=1, maximum=60
             ),
             telegram_voice_replies_enabled=telegram_voice_replies_enabled,
+            tts_engine=tts_engine,
+            piper_binary=piper_binary,
+            piper_voice=piper_voice,
             telegram_web_search_enabled=telegram_web_search_enabled,
             search_provider_id=search_provider_id,
             searxng_base_url=searxng_base_url,

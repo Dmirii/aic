@@ -9,7 +9,14 @@ from .orchestrator import Orchestrator
 from .remote_common import RemoteConversationProcessor, SlidingWindowRateLimiter
 from .settings import Settings
 from .telegram_adapter import TelegramBotAdapter
-from .tts import WindowsSystemVoiceSynthesizer
+from .tts import PiperVoiceSynthesizer, WindowsSystemVoiceSynthesizer
+
+
+def _build_speech_synthesizer(settings: Settings) -> PiperVoiceSynthesizer | WindowsSystemVoiceSynthesizer:
+    """Select the configured local speech engine: Windows SAPI by default, Piper on request."""
+    if settings.tts_engine == "piper":
+        return PiperVoiceSynthesizer(binary=settings.piper_binary, voice=settings.piper_voice or "")
+    return WindowsSystemVoiceSynthesizer()
 
 
 class RemoteChannelService:
@@ -24,7 +31,7 @@ class RemoteChannelService:
         adapters: list[Any] = []
         if settings.telegram_bot_token and settings.telegram_allowed_user_ids:
             speech_synthesizer = (
-                WindowsSystemVoiceSynthesizer() if settings.telegram_voice_replies_enabled else None
+                _build_speech_synthesizer(settings) if settings.telegram_voice_replies_enabled else None
             )
             adapters.append(
                 TelegramBotAdapter(
