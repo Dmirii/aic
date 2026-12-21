@@ -476,6 +476,55 @@ class TelegramAdapterTests(unittest.TestCase):
             {"stage": "synthesis", "code": "speech_unavailable", "outcome": "text_fallback_sent"},
         )
 
+    def test_native_piper_crash_preserves_diagnostic_and_sends_only_text_fallback(self) -> None:
+        class NativeCrashSpeechSynthesizer:
+            def synthesize(self, _text: str) -> bytes:
+                raise SpeechSynthesisUnavailable(
+                    "private-native-error",
+                    stage="piper",
+                    code="piper_native_crash",
+                    exit_code=3221226505,
+                )
+
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": 17}})
+
+        settings = replace(self.settings, telegram_voice_replies_enabled=True)
+        adapter = self._adapter(
+            handler,
+            settings=settings,
+            speech_synthesizer=NativeCrashSpeechSynthesizer(),
+        )
+        update = {
+            "update_id": 17,
+            "message": {
+                "message_id": 14,
+                "date": 1,
+                "chat": {"id": 24680, "type": "private"},
+                "from": {"id": 24680},
+                "text": "native crash fallback",
+            },
+        }
+
+        self.assertTrue(asyncio.run(adapter._process_update(update)))
+        self.assertEqual(
+            [request.url.path.rsplit("/", 1)[-1] for request in requests],
+            ["sendMessage"],
+        )
+        self.assertEqual(
+            adapter.snapshot()["voice_diagnostic"],
+            {
+                "stage": "piper",
+                "code": "piper_native_crash",
+                "outcome": "text_fallback_sent",
+                "exit_code": 3221226505,
+            },
+        )
+        self.assertNotIn("private-native-error", str(adapter.snapshot()))
+
     def test_telegram_voice_rejection_falls_back_to_text(self) -> None:
         requests: list[httpx.Request] = []
 
