@@ -210,7 +210,7 @@ MCP — протокол для связи host/client с MCP-серверами
 
 **Остаточный риск:** Mail.ru входящая авторизация пока сравнивает нормализованный заголовок `From` с allowlist; SPF/DKIM/DMARC не проверяются кодом, поэтому адресный allowlist сам по себе не доказывает личность отправителя. До реального включения нужно проверить серверную аутентификацию писем/заголовки на отдельном аккаунте и при необходимости сузить правило. Точный список контактов и секреты не передавать в чат.
 
-### Второй аккаунт Яндекса: отдельные локальные data adapters
+### аккаунт Яндекса для AIC: отдельные локальные data adapters
 
 `app/yandex_connectors.py` не добавляет новый remote messaging channel или фонового worker. `AIC_YANDEX_MAIL_*` и `AIC_YANDEX_DISK_*` independently opt-in; `run.ps1` allowlist-ит имена, но не раскрывает значения. Почтовый reader использует `imap.ya.ru:993`/`imap.yandex.ru:993`, EXAMINE/read-only INBOX, `BODY.PEEK`, максимум 50 недавних UID-кандидатов и до 5 text/plain результатов. Вложения, SMTP и mutation-команды отсутствуют. Disk reader фиксирован на `https://webdav.yandex.ru`, проверяет TLS, блокирует redirects и использует только ограниченные `PROPFIND`/`GET`. XML/listing bounded; AIC text preview принимает только TXT/MD/CSV/JSON до 1 MiB и эвристически редактирует некоторые секреты. Файл можно вручную скачать браузером как attachment до 16 MiB; binary не подаётся модели.
 
