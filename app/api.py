@@ -1,0 +1,1291 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+import ipaddress
+import json
+import os
+from pathlib import Path
+import sqlite3
+from typing import Annotated, Any, Literal
+from urllib.parse import quote
+from uuid import UUID, uuid4
+
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .channels import Channel
+from .database import SQLiteStore
+from .model_provider import ModelProvider
+from .local_files import (
+    LocalFileError,
+    LocalFileReader,
+    LocalFilesUnavailable,
+    pick_windows_folder,
+)
+from .ollama_client import OllamaClient, OllamaUnavailable
+from .orchestrator import Orchestrator
+from .portable_import import PortableBundleError, PreparedPortableImport, prepare_portable_import
+from .preview_tokens import PreviewTokens
+from .remote_channels import RemoteChannelService
+from .research import PageFetcher, WebResearchWorkflow
+from .retention import RetentionPlan
+from .search_provider import SearchProvider, SearXNGSearchProvider
+from .settings import Settings
+from .status import public_status
+from .task_runner import TaskRunner
+from .web_fetch import SafeHTTPSFetcher
+from .yandex_connectors import YandexConnectorError, YandexDataAccess
+
+
+class ChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    message: str = Field(min_length=1, max_length=20000)
+    session_id: UUID | None = None
+
+
+class ChatSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    number: int = Field(ge=1, le=20)
+    title: str = Field(max_length=500)
+    url: str | None = Field(default=None, max_length=2048)
+    snippet: str = Field(max_length=2000)
+    published_at: str | None = Field(default=None, max_length=100)
+    fetch_status: Literal["fetched", "blocked", "failed", "not_fetched"]
+
+
+class ChatHistorySource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    number: int = Field(ge=1, le=5)
+    channel: Literal["local", "telegram", "mailru"]
+    session_id: str = Field(min_length=1, max_length=128)
+    created_at: str = Field(max_length=40)
+    role: Literal["user", "assistant"]
+    excerpt: str = Field(max_length=1200)
+
+
+class ChatResponse(BaseModel):
+    session_id: UUID
+    channel: Literal["local"]
+    reply: str
+    search_status: Literal["disabled", "not_used", "asked", "completed", "limit_reached", "query_blocked", "unavailable"] = "disabled"
+    history_status: Literal["not_used", "found", "not_found"] = "not_used"
+    history_sources: list[ChatHistorySource] = Field(default_factory=list, max_length=5)
+    data_source: Literal["none", "yandex_mail", "yandex_disk"] = "none"
+    sources: list[ChatSource] = Field(default_factory=list, max_length=20)
+
+
+class HistoryDeletePlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target: Literal["all", "session", "messages"]
+    channel: Literal["local", "telegram", "mailru"] | None = None
+    session_id: str | None = Field(default=None, min_length=1, max_length=128)
+    message_ids: list[Annotated[int, Field(strict=True, ge=1, le=9_223_372_036_854_775_807)]] | None = Field(
+        default=None, min_length=1, max_length=500
+    )
+
+    @model_validator(mode="after")
+    def validate_target_fields(self) -> "HistoryDeletePlanRequest":
+        if self.target == "all" and self.channel is None and self.session_id is None and self.message_ids is None:
+            return self
+        if self.target == "session" and self.channel is not None and self.session_id is not None and self.message_ids is None:
+            return self
+        if self.target == "messages" and self.channel is None and self.session_id is None and self.message_ids is not None:
+            return self
+        raise ValueError("Deletion target fields do not match the selected target.")
+
+    def as_dict(self) -> dict[str, Any]:
+        if self.target == "all":
+            return {"target": "all"}
+        if self.target == "session":
+            return {"target": "session", "channel": self.channel, "session_id": self.session_id}
+        return {"target": "messages", "message_ids": self.message_ids}
+
+
+class HistoryDeletePreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    plan: HistoryDeletePlanRequest
+    purge_backups: StrictBool = False
+
+
+class HistoryDeleteApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    preview_id: str = Field(min_length=20, max_length=100)
+    confirm_active: StrictBool
+    confirm_backups: StrictBool = False
+
+
+def _parse_yandex_chat_command(message: str) -> tuple[str, str | None] | None:
+    """Recognize only explicit, bounded local read commands; never infer connector intent."""
+    stripped = message.strip()
+    parts = stripped.split(maxsplit=2)
+    if parts and parts[0].casefold() == "/yandex-mail":
+        query = stripped[len(parts[0]) :].strip() or None
+        if query is not None and len(query) > 160:
+            raise ValueError("Команда /yandex-mail принимает поисковую фразу не длиннее 160 символов.")
+        return "mail", query
+    if parts and parts[0].casefold() == "/yandex-disk":
+        if len(parts) < 2 or parts[1].casefold() not in {"list", "read"}:
+            raise ValueError("Используйте /yandex-disk list [путь] или /yandex-disk read <путь>.")
+        operation = parts[1].casefold()
+        path = parts[2].strip() if len(parts) > 2 else "/"
+        if operation == "read" and (len(parts) < 3 or not path):
+            raise ValueError("Для /yandex-disk read укажите путь к текстовому файлу.")
+        if len(path) > 512:
+            raise ValueError("Путь Яндекс Диска не должен превышать 512 символов.")
+        return ("disk_list" if operation == "list" else "disk_read"), path
+    if stripped.casefold().startswith("/yandex-"):
+        raise ValueError("Поддерживаются только /yandex-mail и /yandex-disk list|read.")
+    return None
+
+
+ProfileText = Annotated[str, Field(min_length=1, max_length=500)]
+ProfileKey = Annotated[str, Field(min_length=1, max_length=80)]
+MemoryTag = Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class ProfileDocument(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    goals: list[ProfileText] = Field(default_factory=list, max_length=40)
+    constraints: list[ProfileText] = Field(default_factory=list, max_length=80)
+    preferences: dict[ProfileKey, ProfileText] = Field(default_factory=dict, max_length=40)
+
+
+class MemoryCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: str = Field(min_length=1, max_length=50)
+    content: str = Field(min_length=1, max_length=8000)
+    provenance_type: Literal["owner_statement", "model_inference", "external_source"]
+    source_ref: str | None = Field(default=None, max_length=1000)
+    # Creation always produces a review candidate; confirmation is a separate
+    # owner action through the update endpoint.
+    status: Literal["candidate"] = "candidate"
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    privacy_class: Literal["public", "private", "sensitive"] = "private"
+    tags: list[MemoryTag] = Field(default_factory=list, max_length=32)
+    verified: Literal[False] = False
+
+
+class MemoryUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: str | None = Field(default=None, min_length=1, max_length=50)
+    content: str | None = Field(default=None, min_length=1, max_length=8000)
+    status: Literal["candidate", "confirmed", "stale", "revoked"] | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    privacy_class: Literal["public", "private", "sensitive"] | None = None
+    tags: list[MemoryTag] | None = Field(default=None, max_length=32)
+    source_ref: str | None = Field(default=None, max_length=1000)
+
+
+class KnowledgeCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1, max_length=12000)
+    source_type: Literal["owner_note", "local_file", "primary_source", "external_search"] = "owner_note"
+    source_ref: str | None = Field(default=None, max_length=1000)
+    status: Literal["candidate"] = "candidate"
+    storage_permission: Literal["allowed", "temporary", "unknown", "not_applicable"] = "not_applicable"
+    verified: Literal[False] = False
+
+
+class KnowledgeUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    content: str | None = Field(default=None, min_length=1, max_length=12000)
+    source_ref: str | None = Field(default=None, max_length=1000)
+    status: Literal["candidate", "verified", "stale", "revoked"] | None = None
+    storage_permission: Literal["allowed", "temporary", "unknown", "not_applicable"] | None = None
+
+
+class LocalFilePreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    relative_path: str = Field(min_length=1, max_length=512)
+    root_id: str = Field(default="default", min_length=1, max_length=64)
+
+
+class LocalFileImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    preview_id: str = Field(min_length=20, max_length=100)
+    confirm: Literal[True]
+
+
+class YandexMailSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: str | None = Field(default=None, max_length=160)
+
+
+class YandexDiskPathRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    path: str = Field(default="/", min_length=1, max_length=512)
+
+
+class JournalCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    event_type: str = Field(min_length=1, max_length=50)
+    summary: str = Field(min_length=1, max_length=2000)
+    source_ref: str | None = Field(default=None, max_length=1000)
+
+
+class TaskCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    task_type: Literal["maintenance.rebuild_knowledge_index"]
+    title: str = Field(min_length=1, max_length=300)
+    priority: int = Field(default=0, ge=-100, le=100)
+
+
+class PortableImportPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    bundle: Any
+    include_sensitive: StrictBool = False
+
+
+class PortableImportApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    preview_id: str = Field(min_length=20, max_length=100)
+    confirm: Literal[True]
+
+
+class RetentionPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    plan: RetentionPlan
+
+
+class RetentionApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    preview_id: str = Field(min_length=20, max_length=100)
+    confirm: Literal[True]
+
+
+class BackupRollbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    backup_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    confirm: Literal[True]
+
+
+def create_app(
+    settings: Settings | None = None,
+    store: SQLiteStore | None = None,
+    model_provider: ModelProvider | None = None,
+    *,
+    search_provider: SearchProvider | None = None,
+    page_fetcher: PageFetcher | None = None,
+    yandex_access: YandexDataAccess | None = None,
+) -> FastAPI:
+    settings = settings or Settings.from_env()
+    store = store or SQLiteStore(settings.database_path)
+    model_provider = model_provider or OllamaClient(settings)
+    if settings.search_provider_id == "searxng":
+        search_provider = search_provider or SearXNGSearchProvider(
+            settings.searxng_base_url,
+            timeout_seconds=settings.search_timeout_seconds,
+        )
+        if getattr(search_provider, "provider_id", None) != "searxng":
+            raise ValueError("Configured search provider must match the owner-selected searxng provider.")
+        page_fetcher = page_fetcher or SafeHTTPSFetcher(
+            socket_timeout_seconds=min(5.0, float(settings.search_timeout_seconds)),
+            total_timeout_seconds=15.0,
+            max_text_chars=20_000,
+        )
+        research_workflow = WebResearchWorkflow(
+            search_provider,
+            page_fetcher,
+            max_sources=settings.research_max_pages,
+        )
+    else:
+        if search_provider is not None or page_fetcher is not None:
+            raise ValueError("A search provider or fetcher cannot be injected while web search is disabled.")
+        research_workflow = None
+    orchestrator = Orchestrator(settings, store, model_provider, research_workflow=research_workflow)
+    task_runner = TaskRunner(store, orchestrator.scheduler)
+    remote_channels = RemoteChannelService(settings, store, orchestrator)
+    yandex_access = yandex_access if yandex_access is not None else YandexDataAccess(settings)
+    import_previews: PreviewTokens[PreparedPortableImport] = PreviewTokens(ttl_seconds=600, max_entries=10)
+    retention_previews: PreviewTokens[dict[str, int | None]] = PreviewTokens(ttl_seconds=600, max_entries=20)
+    history_deletion_previews: PreviewTokens[dict[str, Any]] = PreviewTokens(ttl_seconds=600, max_entries=20)
+    local_file_reader = LocalFileReader(settings.local_files_root, root_label="data/aic-files")
+    local_file_previews: PreviewTokens[dict[str, Any]] = PreviewTokens(ttl_seconds=600, max_entries=20)
+    web_root = Path(__file__).resolve().parents[1] / "web"
+    local_ui_path = web_root / "local-dashboard.html"
+    avatar_path = web_root / "aic-terminal-avatar.png"
+    status_preview_path = web_root / "status-dashboard.html"
+    allowed_origins = {
+        f"http://127.0.0.1:{settings.port}",
+        f"http://localhost:{settings.port}",
+    }
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        store.initialize()
+        local_file_reader.ensure_root()
+        task_runner.start()
+        await remote_channels.start()
+        try:
+            yield
+        finally:
+            await remote_channels.stop()
+            yandex_access.close()
+            task_runner.stop()
+            orchestrator.scheduler.close()
+            model_provider.close()
+            if search_provider is not None:
+                search_provider.close()
+
+    app = FastAPI(
+        title="Local AIC Core",
+        version="0.4.0",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.state.settings = settings
+    app.state.store = store
+    app.state.model_provider = model_provider
+    app.state.orchestrator = orchestrator
+    app.state.task_runner = task_runner
+    app.state.remote_channels = remote_channels
+    app.state.yandex_access = yandex_access
+    app.state.search_provider = search_provider
+    app.state.research_workflow = research_workflow
+
+    def local_file_reader_for(root_id: str) -> LocalFileReader:
+        if root_id == "default":
+            return local_file_reader
+        allowed_root = store.get_allowed_local_file_root(root_id)
+        if allowed_root is None:
+            raise HTTPException(status_code=404, detail="The selected folder is not in the allowed list.")
+        try:
+            path_value = allowed_root["path"]
+            if not isinstance(path_value, str) or not Path(path_value).is_absolute():
+                raise LocalFilesUnavailable("The stored folder path is invalid.")
+            root = LocalFileReader.validate_selected_root(path_value)
+        except LocalFilesUnavailable:
+            raise HTTPException(
+                status_code=503,
+                detail="The selected folder is unavailable or no longer passes the safety checks.",
+            ) from None
+        return LocalFileReader(root, create_root=False, root_label=root.name or "selected folder")
+
+    def local_file_root_entry(root_id: str, path: str, label: str, is_default: bool) -> dict[str, Any]:
+        try:
+            local_file_reader_for(root_id).ensure_root()
+            available = True
+        except (HTTPException, LocalFilesUnavailable):
+            available = False
+        return {
+            "root_id": root_id,
+            "label": label,
+            "path": path,
+            "is_default": is_default,
+            "available": available,
+        }
+
+    @app.middleware("http")
+    async def local_request_guard(request: Request, call_next):
+        response: Response | None = None
+        client_host = request.client.host if request.client else None
+        try:
+            client_address = ipaddress.ip_address(client_host) if client_host else None
+            is_loopback = bool(
+                client_address
+                and (
+                    client_address.is_loopback
+                    or (getattr(client_address, "ipv4_mapped", None) is not None and client_address.ipv4_mapped.is_loopback)
+                )
+            )
+        except ValueError:
+            is_loopback = False
+        origin = request.headers.get("origin")
+        fetch_site = request.headers.get("sec-fetch-site")
+        if not is_loopback:
+            response = JSONResponse(status_code=403, content={"detail": "This service accepts loopback clients only."})
+        elif origin and origin not in allowed_origins:
+            response = JSONResponse(status_code=403, content={"detail": "Browser Origin is not allowed."})
+        elif fetch_site == "cross-site":
+            response = JSONResponse(status_code=403, content={"detail": "Cross-site browser requests are not allowed."})
+        raw_size = request.headers.get("content-length")
+        request_limit = 2_000_000 if request.url.path == "/v1/import/preview" else 256_000
+        if response is None and request.method in {"POST", "PUT", "PATCH"} and raw_size is None:
+            response = JSONResponse(status_code=411, content={"detail": "Content-Length is required for local API writes."})
+        if response is None and raw_size is not None:
+            try:
+                if int(raw_size) < 0:
+                    response = JSONResponse(status_code=400, content={"detail": "Invalid Content-Length."})
+                elif int(raw_size) > request_limit:
+                    response = JSONResponse(status_code=413, content={"detail": "Request body is too large."})
+            except ValueError:
+                response = JSONResponse(status_code=400, content={"detail": "Invalid Content-Length."})
+        if response is None:
+            response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            "connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/", response_class=HTMLResponse)
+    def local_ui() -> HTMLResponse:
+        if not local_ui_path.is_file():
+            raise HTTPException(status_code=404, detail="Local dashboard is not installed.")
+        return HTMLResponse(local_ui_path.read_text(encoding="utf-8"))
+
+    @app.get("/assets/aic-terminal-avatar.png")
+    def local_terminal_avatar() -> FileResponse:
+        if not avatar_path.is_file():
+            raise HTTPException(status_code=404, detail="The local AIC avatar asset is not installed.")
+        return FileResponse(avatar_path, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+    @app.get("/status-preview", response_class=HTMLResponse)
+    def status_preview() -> HTMLResponse:
+        if not status_preview_path.is_file():
+            raise HTTPException(status_code=404, detail="Static status preview is not installed.")
+        return HTMLResponse(status_preview_path.read_text(encoding="utf-8"))
+
+    def search_status_snapshot() -> dict[str, Any]:
+        if search_provider is None:
+            return {
+                "enabled": False,
+                "provider": None,
+                "connection": "disabled",
+                "requests_today": 0,
+                "daily_limit": settings.search_max_requests_per_day,
+                "max_results": settings.search_max_results,
+                "max_pages": settings.research_max_pages,
+                "paid_provider": False,
+            }
+        probe = getattr(search_provider, "is_available", None)
+        try:
+            available = bool(probe()) if callable(probe) else True
+        except Exception:
+            available = False
+        return {
+            "enabled": True,
+            "provider": "searxng",
+            "connection": "online" if available else "offline",
+            "requests_today": orchestrator.search_usage_today(),
+            "daily_limit": settings.search_max_requests_per_day,
+            "max_results": settings.search_max_results,
+            "max_pages": settings.research_max_pages,
+            "paid_provider": False,
+        }
+
+    @app.get("/v1/status")
+    def local_status() -> dict[str, Any]:
+        try:
+            model_ready = model_provider.model_available()
+        except OllamaUnavailable:
+            model_ready = False
+        scheduler_active = orchestrator.scheduler.active_kind
+        runtime = {
+            **orchestrator.telemetry.snapshot(),
+            "scheduler_active_kind": scheduler_active,
+            "interactive_waiting": orchestrator.scheduler.interactive_waiting,
+        }
+        summary = store.status_summary()
+        remote_status = remote_channels.snapshot()
+        search_status = search_status_snapshot()
+        yandex_status = yandex_access.snapshot()
+        return {
+            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "service": {"status": "online"},
+            "model": {
+                "provider": "ollama-local",
+                "status": "ready" if model_ready else "unavailable",
+            },
+            "activity": {"state": "busy" if scheduler_active or runtime["model_calls_in_flight"] else "idle"},
+            "runtime": runtime,
+            "tasks": summary["tasks"],
+            "task_executor": task_runner.snapshot(),
+            "storage": {
+                "sessions": summary["sessions"],
+                "messages": summary["messages"],
+                "memory_entries": sum(summary["memory"].values()),
+                "knowledge_entries": sum(summary["knowledge"].values()),
+                "journal_entries": summary["journal_entries"],
+            },
+            "integrations": {
+                "search": search_status,
+                "telegram_web_search": {
+                    "enabled": settings.telegram_web_search_enabled,
+                    "available": bool(
+                        settings.telegram_web_search_enabled
+                        and remote_status["telegram"]["configured"]
+                        and remote_status["telegram"]["running"]
+                        and search_status["enabled"]
+                        and search_status["connection"] == "online"
+                    ),
+                },
+                "telegram": "configured" if remote_status["telegram"]["configured"] else "disabled",
+                "mailru": "configured" if remote_status["mailru"]["configured"] else "disabled",
+                "yandex": yandex_status,
+                "external_services": sum(int(remote_status[name]["configured"]) for name in ("telegram", "mailru")),
+                "tools": "disabled",
+            },
+            "remote_channels": remote_status,
+            "remote_monitoring": {"publication": "disabled", "safe_static_export": True},
+        }
+
+    @app.get("/v1/status/public")
+    def status_for_static_monitor() -> dict[str, Any]:
+        return public_status(local_status())
+
+    @app.get("/health/live")
+    def live() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/health/ready")
+    def ready() -> dict[str, str]:
+        try:
+            available = model_provider.model_available()
+        except OllamaUnavailable as exc:
+            raise HTTPException(status_code=503, detail="Local Ollama API is unavailable.") from exc
+        if not available:
+            raise HTTPException(status_code=503, detail="Configured model is not present in Ollama.")
+        return {"status": "ready"}
+
+    @app.get("/v1/capabilities")
+    def capabilities() -> dict[str, Any]:
+        remote_status = remote_channels.snapshot()
+        search_status = search_status_snapshot()
+        yandex_status = yandex_access.snapshot()
+        telegram_status = remote_status["telegram"]
+        mailru_status = remote_status["mailru"]
+        return {
+            "chat": True,
+            "model_provider": "ollama-local",
+            "search": {
+                **search_status,
+                "automatic_in_local_chat": search_status["enabled"],
+                "remote_channels_enabled": settings.telegram_web_search_enabled,
+                "telegram_enabled": settings.telegram_web_search_enabled,
+                "telegram_available": bool(
+                    settings.telegram_web_search_enabled
+                    and telegram_status["configured"]
+                    and telegram_status["running"]
+                    and search_status["enabled"]
+                    and search_status["connection"] == "online"
+                ),
+                "mailru_enabled": False,
+                "geolocation_enabled": False,
+                "query_history_sent": False,
+            },
+            "local_files": {
+                "enabled": True,
+                "root_label": "data/aic-files",
+                "additional_roots": True,
+                "root_management": "owner_allowlist",
+                "folder_picker": "windows_native_dialog",
+                "read_only": True,
+                "manual_scan": True,
+                "confirmation_required_for_storage": True,
+            },
+            "portable_export": True,
+            "portable_import": {"enabled": True, "mode": "merge_only", "preview_and_confirmation": True},
+            "retention": {"enabled": True, "automatic": False, "preview_and_confirmation": True},
+            "remote_channels": {
+                "telegram": {
+                    "configured": telegram_status["configured"],
+                    "transport": "bot_api_long_polling",
+                    "private_allowlisted_users_only": True,
+                    "text_only": telegram_status["text_only"],
+                    "voice_replies_enabled": telegram_status.get("voice_replies_enabled", False),
+                    "voice_engine": telegram_status.get("voice_engine", "disabled"),
+                    "attachments": False,
+                    "local_files_and_tools": False,
+                },
+                "mailru": {
+                    "configured": mailru_status["configured"],
+                    "transport": "imap_ssl_smtp_ssl",
+                    "allowlisted_senders_and_recipients_only": True,
+                    "text_only": True,
+                    "attachments": False,
+                    "mailbox_mutations": False,
+                    "automated_email_limit_per_24h": settings.mailru_max_automated_emails_per_day,
+                    "local_files_and_general_tools": False,
+                },
+            },
+            "yandex_data": {
+                "mail": {
+                    "configured": yandex_status["mail"]["configured"],
+                    "transport": "imap_ssl_read_only",
+                    "on_demand_only": True,
+                    "smtp": False,
+                    "attachments": False,
+                    "mailbox_mutations": False,
+                },
+                "disk": {
+                    "configured": yandex_status["disk"]["configured"],
+                    "transport": "webdav_https_read_only",
+                    "on_demand_only": True,
+                    "text_preview": True,
+                    "explicit_download": True,
+                    "upload_rename_delete_publish": False,
+                    "yandex_360_plan_required": True,
+                },
+                "credentials_in_status": False,
+                "automatic_polling": False,
+            },
+            "tools_enabled": False,
+            "general_tools_enabled": False,
+            "connected_services": (
+                ["searxng"]
+                if search_status["enabled"] and search_status["connection"] == "online"
+                else []
+            ),
+            "configured_remote_channels": [
+                name for name, status in remote_status.items() if name in {"telegram", "mailru"} and status["configured"]
+            ],
+            "tool_policy": "deny-by-default",
+        }
+
+    def yandex_http_exception(error: YandexConnectorError) -> HTTPException:
+        if error.code in {"mail_query_invalid", "disk_path_invalid"}:
+            status_code = 422
+        elif error.code == "disk_not_found":
+            status_code = 404
+        elif error.code == "disk_file_too_large":
+            status_code = 413
+        elif error.code == "disk_unsupported_type":
+            status_code = 415
+        else:
+            status_code = 503
+        return HTTPException(status_code=status_code, detail=error.user_message)
+
+    @app.post("/v1/yandex/mail/search")
+    def search_yandex_mail(body: YandexMailSearchRequest) -> dict[str, Any]:
+        try:
+            results = yandex_access.search_mail(body.query)
+        except YandexConnectorError as exc:
+            raise yandex_http_exception(exc) from None
+        return {"count": len(results), "results": results, "read_only": True}
+
+    @app.post("/v1/yandex/disk/list")
+    def list_yandex_disk(body: YandexDiskPathRequest) -> dict[str, Any]:
+        try:
+            return yandex_access.list_disk(body.path)
+        except YandexConnectorError as exc:
+            raise yandex_http_exception(exc) from None
+
+    @app.post("/v1/yandex/disk/read")
+    def read_yandex_disk_text(body: YandexDiskPathRequest) -> dict[str, Any]:
+        try:
+            return yandex_access.read_disk(body.path)
+        except YandexConnectorError as exc:
+            raise yandex_http_exception(exc) from None
+
+    @app.post("/v1/yandex/disk/download")
+    def download_yandex_disk_file(body: YandexDiskPathRequest) -> Response:
+        try:
+            result = yandex_access.download_disk(body.path)
+        except YandexConnectorError as exc:
+            raise yandex_http_exception(exc) from None
+        filename = str(result["filename"])
+        encoded_filename = quote(filename, safe="")
+        headers = {
+            "Content-Disposition": f"attachment; filename=\"yandex-file\"; filename*=UTF-8''{encoded_filename}",
+            "Content-Length": str(len(result["content"])),
+            "X-Content-Type-Options": "nosniff",
+        }
+        return Response(content=result["content"], media_type="application/octet-stream", headers=headers)
+
+    @app.get("/v1/local-files/roots")
+    def list_local_file_roots() -> dict[str, Any]:
+        roots = [local_file_root_entry("default", "data/aic-files", "data/aic-files", True)]
+        for item in store.list_allowed_local_file_roots():
+            saved_path = str(item["path"])
+            label = Path(saved_path).name or "selected folder"
+            roots.append(local_file_root_entry(str(item["id"]), saved_path, label, False))
+        return {"roots": roots}
+
+    @app.post("/v1/local-files/roots/pick")
+    def pick_local_file_root() -> dict[str, Any]:
+        """Open the native Windows folder chooser; never accept a browser-supplied path."""
+        try:
+            selected = pick_windows_folder()
+        except LocalFilesUnavailable as exc:
+            is_unsupported = "only on Windows" in str(exc)
+            raise HTTPException(
+                status_code=501 if is_unsupported else 503,
+                detail=(
+                    "Native folder selection is available only when AIC runs on Windows."
+                    if is_unsupported
+                    else "The Windows folder chooser could not be opened."
+                ),
+            ) from None
+        if selected is None:
+            return {"status": "cancelled"}
+
+        try:
+            selected_root = LocalFileReader.validate_selected_root(selected)
+            default_root = LocalFileReader.validate_selected_root(local_file_reader.root)
+        except LocalFilesUnavailable:
+            raise HTTPException(
+                status_code=422,
+                detail="Choose an existing local folder without symbolic links or other reparse points.",
+            ) from None
+
+        selected_key = os.path.normcase(str(selected_root))
+        default_key = os.path.normcase(str(default_root))
+        if selected_key == default_key:
+            return {
+                "status": "already_allowed",
+                "root": local_file_root_entry("default", "data/aic-files", "data/aic-files", True),
+            }
+
+        existing = next(
+            (
+                item
+                for item in store.list_allowed_local_file_roots()
+                if os.path.normcase(str(item["path"])) == selected_key
+            ),
+            None,
+        )
+        if existing is not None:
+            root_id = str(existing["id"])
+            status = "already_allowed"
+        else:
+            try:
+                item = store.add_allowed_local_file_root(str(selected_root))
+            except Exception:
+                raise HTTPException(status_code=503, detail="The selected folder could not be added to the allowlist.") from None
+            root_id = str(item["id"])
+            status = "added"
+        root = local_file_root_entry(root_id, str(selected_root), selected_root.name or "selected folder", False)
+        return {"status": status, "root": root}
+
+    @app.delete("/v1/local-files/roots/{root_id}")
+    def remove_local_file_root(root_id: str) -> dict[str, Any]:
+        if root_id == "default":
+            raise HTTPException(status_code=409, detail="The standard data/aic-files folder cannot be removed.")
+        if store.get_allowed_local_file_root(root_id) is None:
+            raise HTTPException(status_code=404, detail="The selected folder is not in the allowed list.")
+        if not store.delete_allowed_local_file_root(root_id):
+            raise HTTPException(status_code=404, detail="The selected folder is not in the allowed list.")
+        revoked = local_file_previews.discard_where(lambda item: item.get("root_id") == root_id)
+        return {"status": "removed", "root_id": root_id, "pending_previews_revoked": revoked}
+
+    @app.get("/v1/local-files")
+    def scan_local_files(root_id: str = Query(default="default", min_length=1, max_length=64)) -> dict[str, Any]:
+        """Manually list metadata for eligible files under one allowlisted root."""
+        reader = local_file_reader_for(root_id)
+        try:
+            result = reader.scan()
+            return {"root_id": root_id, **result}
+        except LocalFilesUnavailable:
+            raise HTTPException(status_code=503, detail="The allowed local-files folder is unavailable.") from None
+        except Exception:
+            raise HTTPException(status_code=503, detail="The allowed local-files folder could not be scanned.") from None
+
+    @app.post("/v1/local-files/preview")
+    def preview_local_file(body: LocalFilePreviewRequest) -> dict[str, Any]:
+        reader = local_file_reader_for(body.root_id)
+        try:
+            prepared = reader.preview(body.relative_path)
+        except LocalFileError as exc:
+            if exc.code == "file_too_large":
+                status_code, detail = 413, "The selected file exceeds the 1 MiB limit."
+            elif exc.code == "unsupported_type":
+                status_code, detail = 415, "Only TXT, Markdown, CSV and JSON files are allowed."
+            elif exc.code in {"invalid_path", "path_not_allowed", "not_found", "not_a_regular_file"}:
+                status_code, detail = 404, "The selected file is not available in the allowed folder."
+            else:
+                status_code, detail = 422, "The selected file could not be safely previewed."
+            raise HTTPException(status_code=status_code, detail=detail) from None
+        except LocalFilesUnavailable:
+            raise HTTPException(status_code=503, detail="The allowed local-files folder is unavailable.") from None
+        except Exception:
+            raise HTTPException(status_code=422, detail="The selected file could not be safely previewed.") from None
+
+        prepared["root_id"] = body.root_id
+        prepared["root_label"] = reader.root_label
+        preview_id = local_file_previews.issue(prepared)
+        return {
+            "preview_id": preview_id,
+            "expires_in_seconds": 600,
+            "root_id": body.root_id,
+            "root_label": reader.root_label,
+            "relative_path": prepared["relative_path"],
+            "size_bytes": prepared["size_bytes"],
+            "content_sha256": prepared["content_sha256"],
+            "character_count": prepared["character_count"],
+            "redactions": prepared["redactions"],
+            "chunk_count": prepared["chunk_count"],
+            "preview_text": prepared["preview_text"],
+            "trust": "untrusted_local_file",
+            "persistent_write_performed": False,
+        }
+
+    @app.post("/v1/local-files/import")
+    def import_local_file_candidates(body: LocalFileImportRequest) -> dict[str, Any]:
+        prepared = local_file_previews.take(body.preview_id)
+        if prepared is None:
+            raise HTTPException(status_code=410, detail="File preview expired or was already used; preview the file again.")
+        root_id = str(prepared.get("root_id", "default"))
+        if root_id != "default":
+            if store.get_allowed_local_file_root(root_id) is None:
+                raise HTTPException(status_code=410, detail="The folder was removed from the allowlist; preview it again.")
+            # Re-check in case the selected folder was replaced with a reparse point
+            # after preview; importing does not re-read the source file.
+            local_file_reader_for(root_id)
+        relative_path = prepared["relative_path"]
+        root_label = str(prepared.get("root_label", "data/aic-files"))
+        total_chunks = len(prepared["chunks"])
+        source_ref = relative_path if root_id == "default" else f"approved-{root_id}/{relative_path}"
+        title_base = relative_path if root_id == "default" else f"{root_label}/{relative_path}"
+        chunks = []
+        for index, content in enumerate(prepared["chunks"]):
+            part_label = f" (часть {index + 1}/{total_chunks})"
+            title = f"{title_base}{part_label}"
+            if len(title) > 200:
+                title = f"{title_base[:199 - len(part_label)]}…{part_label}"
+            chunks.append((title, content, source_ref))
+        try:
+            saved = orchestrator.scheduler.run_interactive(lambda: store.add_local_file_candidates(chunks))
+        except Exception:
+            raise HTTPException(
+                status_code=409,
+                detail="The local-file candidates were not saved; the database transaction was rolled back.",
+            ) from None
+        return {
+            "status": "saved_as_candidates",
+            "root_id": root_id,
+            "root_label": root_label,
+            "relative_path": relative_path,
+            "candidate_entries_created": len(saved),
+            "content_sha256": prepared["content_sha256"],
+            "redactions": prepared["redactions"],
+            "storage_permission": "unknown",
+            "trust": "untrusted_local_file",
+        }
+
+    @app.get("/v1/history/sessions")
+    def list_history_sessions(
+        channel: Literal["local", "telegram", "mailru"] | None = None,
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        try:
+            sessions = store.list_history_sessions(channel=channel, limit=limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"sessions": sessions, "channels": ["local", "telegram", "mailru"]}
+
+    @app.get("/v1/history/messages")
+    def list_history_messages(
+        channel: Literal["local", "telegram", "mailru"],
+        session_id: str = Query(min_length=1, max_length=128),
+        before_id: int | None = Query(default=None, ge=1),
+        limit: int = Query(default=100, ge=1, le=200),
+    ) -> dict[str, Any]:
+        try:
+            result = store.list_history_messages(channel, session_id, before_id=before_id, limit=limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"channel": channel, "session_id": session_id, **result}
+
+    @app.get("/v1/history/search")
+    def search_history(
+        q: str = Query(min_length=1, max_length=500),
+        channel: Literal["local", "telegram", "mailru"] | None = None,
+        limit: int = Query(default=10, ge=1, le=20),
+    ) -> dict[str, Any]:
+        try:
+            hits = store.search_history(q, channel=channel, limit=limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {
+            "hits": [
+                {
+                    "id": item["id"],
+                    "channel": item["channel"],
+                    "session_id": item["session_id"],
+                    "role": item["role"],
+                    "created_at": item["created_at"],
+                    "excerpt": item["excerpt"],
+                }
+                for item in hits
+            ]
+        }
+
+    @app.post("/v1/history/deletion/preview")
+    def preview_history_deletion(body: HistoryDeletePreviewRequest) -> dict[str, Any]:
+        plan = body.plan.as_dict()
+        try:
+            counts = store.preview_history_deletion(plan)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        preview_id = history_deletion_previews.issue({"plan": plan, "purge_backups": body.purge_backups})
+        warnings = [
+            "Удаление касается только локальных записей AIC и не удаляет/редактирует сообщения в исходных аккаунтах Telegram или Mail.ru.",
+            "Удаление из активной базы не означает удаления из резервных копий.",
+            "Незавершённые/ожидающие ответы в локальном remote-дедупе для затронутых сессий закрываются, а сохранённый там reply_text очищается; уже начавшуюся сетевую отправку это не отменит. Исходные сообщения Telegram/Mail.ru не меняются.",
+            "Физическое стирание с носителя, SSD, журналов или копий ОС не гарантируется.",
+        ]
+        if body.purge_backups:
+            warnings.append("В этом preview отдельно выбрано необратимое удаление совпадающих записей из AIC-backup файлов.")
+        if counts["backups_unreadable"]:
+            warnings.append("Часть backup-файлов не удалось проверить; их очистка не может быть подтверждена этим preview.")
+        return {
+            "preview_id": preview_id,
+            "expires_in_seconds": 600,
+            "plan": plan,
+            "purge_backups": body.purge_backups,
+            "would_delete": counts,
+            "warnings": warnings,
+        }
+
+    @app.post("/v1/history/deletion/apply")
+    def apply_history_deletion(body: HistoryDeleteApplyRequest) -> dict[str, Any]:
+        preview = history_deletion_previews.take(body.preview_id)
+        if preview is None:
+            raise HTTPException(status_code=410, detail="History deletion preview expired or was already used; preview again.")
+        if not body.confirm_active:
+            raise HTTPException(status_code=422, detail="Explicit confirmation of active-database deletion is required.")
+        purge_backups = preview.get("purge_backups") is True
+        if purge_backups and not body.confirm_backups:
+            raise HTTPException(status_code=422, detail="Separate explicit confirmation of AIC-backup deletion is required.")
+        if not purge_backups and body.confirm_backups:
+            raise HTTPException(status_code=422, detail="Backup deletion was not part of this preview; create a new preview first.")
+        plan = preview.get("plan")
+        try:
+            result = orchestrator.scheduler.run_interactive(
+                lambda: store.apply_history_deletion(plan, purge_backups=purge_backups)
+            )
+        except (ValueError, RuntimeError, OSError, sqlite3.DatabaseError) as exc:
+            raise HTTPException(status_code=409, detail="History deletion failed; the active database transaction was rolled back where possible.") from exc
+        return {
+            "status": "applied",
+            **result,
+            "warning": "AIC originals in Telegram/Mail.ru were not changed. Secure physical erasure from SSD/media is not guaranteed.",
+        }
+
+    @app.post("/v1/chat", response_model=ChatResponse)
+    def chat(body: ChatRequest) -> ChatResponse:
+        session_id = body.session_id or uuid4()
+        data_source: Literal["none", "yandex_mail", "yandex_disk"] = "none"
+        try:
+            command = _parse_yandex_chat_command(body.message)
+            if command is None:
+                result = orchestrator.reply_with_details(Channel.LOCAL, session_id, body.message)
+            else:
+                operation, argument = command
+                if operation == "mail":
+                    mail_results = yandex_access.search_mail(argument)
+                    yandex_context = {
+                        "source": "yandex_mail",
+                        "data": {"query": argument or "latest messages", "results": mail_results},
+                    }
+                    data_source = "yandex_mail"
+                elif operation == "disk_list":
+                    listing = yandex_access.list_disk(argument or "/")
+                    entries = listing.get("entries", [])
+                    if not isinstance(entries, list):
+                        raise YandexConnectorError("disk_response_invalid")
+                    compact_entries = [
+                        {
+                            "name": item.get("name", "")[:255] if isinstance(item, dict) and isinstance(item.get("name"), str) else "",
+                            "is_directory": item.get("is_directory") is True if isinstance(item, dict) else False,
+                            "size_bytes": item.get("size_bytes") if isinstance(item, dict) and isinstance(item.get("size_bytes"), int) else None,
+                        }
+                        for item in entries[:20]
+                    ]
+                    yandex_context = {
+                        "source": "yandex_disk_listing",
+                        "data": {
+                            "path": str(listing.get("path", argument or "/"))[:512],
+                            "entries": compact_entries,
+                            "truncated": listing.get("truncated") is True or len(entries) > 20,
+                        },
+                    }
+                    data_source = "yandex_disk"
+                else:
+                    preview = yandex_access.read_disk(argument or "")
+                    content = preview.get("text", "")
+                    if not isinstance(content, str):
+                        raise YandexConnectorError("disk_response_invalid")
+                    yandex_context = {
+                        "source": "yandex_disk_text",
+                        "data": {
+                            "path": str(preview.get("path", argument or ""))[:512],
+                            "text": content[:6500],
+                            "redactions": preview.get("redactions", 0),
+                            "truncated": preview.get("truncated") is True or len(content) > 6500,
+                        },
+                    }
+                    data_source = "yandex_disk"
+                result = orchestrator.reply_with_yandex_context(session_id, body.message, yandex_context)
+        except YandexConnectorError as exc:
+            raise yandex_http_exception(exc) from None
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except OllamaUnavailable as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Local Ollama model is unavailable; check Ollama and the configured model.",
+            ) from exc
+        return ChatResponse(
+            session_id=session_id,
+            channel="local",
+            reply=result.reply,
+            search_status=result.search_status,
+            history_status=result.history_status,
+            history_sources=[ChatHistorySource.model_validate(source) for source in result.history_sources],
+            data_source=data_source,
+            sources=[ChatSource.model_validate(source) for source in result.sources],
+        )
+
+    @app.get("/v1/profile")
+    def get_profile() -> dict[str, Any]:
+        return store.get_profile()
+
+    @app.put("/v1/profile", response_model=ProfileDocument)
+    def set_profile(body: ProfileDocument) -> ProfileDocument:
+        profile = store.set_profile(body.model_dump())
+        store.add_journal_entry("profile_updated", "Профиль владельца обновлён локально.")
+        return ProfileDocument.model_validate(profile)
+
+    @app.get("/v1/export")
+    def export_portable(include_sensitive: bool = False) -> Response:
+        bundle = store.export_portable_bundle(include_sensitive=include_sensitive)
+        store.add_journal_entry(
+            "portable_export_created",
+            "Создан экспорт профиля, очищенной памяти и заметок с учётом ограничений хранения.",
+        )
+        payload = json.dumps(bundle, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
+        return Response(
+            content=payload,
+            media_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="aic-portable-v1.json"'},
+        )
+
+    @app.post("/v1/import/preview")
+    def preview_portable_import(body: PortableImportPreviewRequest) -> dict[str, Any]:
+        try:
+            prepared = prepare_portable_import(body.bundle, include_sensitive=body.include_sensitive)
+        except PortableBundleError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        payload = prepared.store_payload()
+        expected = store.preview_portable_import(payload)
+        preview_id = import_previews.issue(prepared)
+        warnings = [
+            "Это слияние: существующие поля профиля не перезаписываются; конфликтующие значения пропускаются.",
+            "Импортированные записи памяти и знаний станут кандидатами и не будут считаться подтверждёнными.",
+            "Перед изменением базы создаётся локальный полный backup, содержащий также историю чатов.",
+        ]
+        if prepared.excluded_sensitive_memory:
+            warnings.append("Чувствительные записи памяти исключены; для их включения нужен отдельный флажок и новый preview.")
+        if prepared.excluded_restricted_knowledge:
+            warnings.append("Записи с ограниченными или неизвестными правами хранения исключены.")
+        if prepared.recognized_redactions or prepared.redacted_source_references:
+            warnings.append("В импортируемом содержимом распознаны и очищены некоторые token-like значения, пути или ссылки.")
+        return {
+            "preview_id": preview_id,
+            "expires_in_seconds": 600,
+            "incoming": prepared.preview_summary(),
+            "expected_merge": expected,
+            "warnings": warnings,
+        }
+
+    @app.post("/v1/import/restore")
+    def apply_portable_import(body: PortableImportApplyRequest) -> dict[str, Any]:
+        prepared = import_previews.take(body.preview_id)
+        if prepared is None:
+            raise HTTPException(status_code=410, detail="Import preview expired or was already used; preview the file again.")
+        try:
+            result = orchestrator.scheduler.run_interactive(
+                lambda: store.import_portable_payload(prepared.store_payload())
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="Import was not applied. The database transaction was rolled back; a pre-import backup may be present.",
+            ) from exc
+        backup_id = result.pop("backup_id", None)
+        return {
+            "status": "imported",
+            "backup_id": backup_id,
+            "result": result,
+            "excluded": {
+                "sensitive_memory": prepared.excluded_sensitive_memory,
+                "restricted_knowledge": prepared.excluded_restricted_knowledge,
+                "recognized_redactions": prepared.recognized_redactions,
+                "sanitized_source_references": prepared.redacted_source_references,
+            },
+        }
+
+    @app.post("/v1/retention/preview")
+    def preview_retention(body: RetentionPreviewRequest) -> dict[str, Any]:
+        plan = body.plan.as_dict()
+        counts = store.preview_retention(plan)
+        preview_id = retention_previews.issue(plan)
+        return {
+            "preview_id": preview_id,
+            "expires_in_seconds": 600,
+            "plan": plan,
+            "would_delete": counts,
+            "automatic_cleanup": "disabled",
+            "note": "Only the selected categories are affected; when old chat is selected, linked pending Telegram/Mail.ru reply events are closed and duplicate local reply_text is cleared (an already-started network send may complete). Memory, knowledge and backup files are not automatically removed.",
+        }
+
+    @app.post("/v1/retention/apply")
+    def apply_retention(body: RetentionApplyRequest) -> dict[str, Any]:
+        plan = retention_previews.take(body.preview_id)
+        if plan is None:
+            raise HTTPException(status_code=410, detail="Retention preview expired or was already used; create a new preview.")
+        try:
+            result = orchestrator.scheduler.run_interactive(lambda: store.apply_retention(plan))
+        except Exception as exc:
+            raise HTTPException(status_code=409, detail="Retention cleanup failed and the database transaction was rolled back.") from exc
+        return {"status": "applied", **result}
+
+    @app.post("/v1/backups/rollback")
+    def rollback_backup(body: BackupRollbackRequest) -> dict[str, Any]:
+        try:
+            recovery_id = orchestrator.scheduler.run_interactive(
+                lambda: store.rollback_to_backup(body.backup_id)
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Backup snapshot was not found.") from exc
+        except Exception as exc:
+            raise HTTPException(status_code=409, detail="Backup could not be restored; a recovery snapshot was kept if possible.") from exc
+        return {
+            "status": "rolled_back",
+            "restored_backup_id": body.backup_id,
+            "recovery_backup_id": recovery_id,
+            "warning": "The active database was replaced with the selected snapshot; changes made after that snapshot are no longer active.",
+        }
+
+    @app.get("/v1/memory")
+    def list_memory(status: str | None = None, limit: int = Query(default=50, ge=1, le=200)) -> list[dict[str, Any]]:
+        allowed = {"candidate", "confirmed", "stale", "revoked"}
+        if status is not None and status not in allowed:
+            raise HTTPException(status_code=422, detail="Unsupported memory status.")
+        return store.list_memory(status, limit)
+
+    @app.post("/v1/memory", status_code=201)
+    def add_memory(body: MemoryCreate) -> dict[str, Any]:
+        item = store.add_memory(**body.model_dump())
+        store.add_journal_entry("memory_created", "Добавлена запись очищенной памяти.")
+        return item
+
+    @app.put("/v1/memory/{entry_id}")
+    def update_memory(entry_id: str, body: MemoryUpdate) -> dict[str, Any]:
+        item = store.update_memory(entry_id, body.model_dump(exclude_unset=True, exclude_none=True))
+        if item is None:
+            raise HTTPException(status_code=404, detail="Memory entry not found.")
+        store.add_journal_entry("memory_updated", "Обновлена запись очищенной памяти.")
+        return item
+
+    @app.delete("/v1/memory/{entry_id}", status_code=204)
+    def delete_memory(entry_id: str) -> Response:
+        if not store.delete_memory(entry_id):
+            raise HTTPException(status_code=404, detail="Memory entry not found.")
+        store.add_journal_entry("memory_deleted", "Удалена запись памяти.")
+        return Response(status_code=204)
+
+    @app.get("/v1/knowledge")
+    def list_knowledge(status: str | None = None, limit: int = Query(default=50, ge=1, le=200)) -> list[dict[str, Any]]:
+        allowed = {"candidate", "verified", "stale", "revoked"}
+        if status is not None and status not in allowed:
+            raise HTTPException(status_code=422, detail="Unsupported knowledge status.")
+        return store.list_knowledge(status, limit)
+
+    @app.get("/v1/knowledge/search")
+    def search_knowledge(query: str = Query(min_length=1, max_length=200), limit: int = Query(default=20, ge=1, le=100)) -> list[dict[str, Any]]:
+        return store.search_knowledge(query, limit)
+
+    @app.post("/v1/knowledge", status_code=201)
+    def add_knowledge(body: KnowledgeCreate) -> dict[str, Any]:
+        try:
+            entry = store.add_knowledge(**body.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        store.add_journal_entry("knowledge_created", "Добавлена запись в локальную базу знаний.")
+        return entry
+
+    @app.put("/v1/knowledge/{entry_id}")
+    def update_knowledge(entry_id: int, body: KnowledgeUpdate) -> dict[str, Any]:
+        try:
+            entry = store.update_knowledge(
+                entry_id,
+                body.model_dump(exclude_unset=True, exclude_none=True),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if entry is None:
+            raise HTTPException(status_code=404, detail="Knowledge entry not found.")
+        store.add_journal_entry("knowledge_updated", "Обновлена запись локальной базы знаний.")
+        return entry
+
+    @app.delete("/v1/knowledge/{entry_id}", status_code=204)
+    def delete_knowledge(entry_id: int) -> Response:
+        if not store.delete_knowledge(entry_id):
+            raise HTTPException(status_code=404, detail="Knowledge entry not found.")
+        store.add_journal_entry("knowledge_deleted", "Удалена запись базы знаний.")
+        return Response(status_code=204)
+
+    @app.get("/v1/journal")
+    def list_journal(limit: int = Query(default=50, ge=1, le=200)) -> list[dict[str, Any]]:
+        return store.list_journal(limit)
+
+    @app.post("/v1/journal", status_code=201)
+    def add_journal(body: JournalCreate) -> dict[str, Any]:
+        return store.add_journal_entry(body.event_type, body.summary, body.source_ref)
+
+    @app.get("/v1/tasks")
+    def list_tasks(status: str | None = None, limit: int = Query(default=50, ge=1, le=200)) -> list[dict[str, Any]]:
+        allowed = {"queued", "running", "paused", "completed", "failed", "cancelled"}
+        if status is not None and status not in allowed:
+            raise HTTPException(status_code=422, detail="Unsupported task status.")
+        return store.list_tasks(status, limit)
+
+    @app.post("/v1/tasks", status_code=201)
+    def create_task(body: TaskCreate) -> dict[str, Any]:
+        task = store.create_task(body.task_type, body.title, body.priority)
+        store.add_journal_entry("task_queued", "В локальную очередь добавлена задача.")
+        return task
+
+    @app.post("/v1/tasks/{task_id}/{action}")
+    def task_action(task_id: str, action: Literal["pause", "resume", "cancel"]) -> dict[str, Any]:
+        try:
+            task = store.set_task_status(task_id, action)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if task is None:
+            raise HTTPException(status_code=409, detail="Task does not exist or cannot make that transition.")
+        store.add_journal_entry("task_state_changed", "Изменено состояние локальной задачи.")
+        return task
+
+    return app
+
+
+app = create_app()

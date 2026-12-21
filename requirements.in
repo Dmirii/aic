@@ -1,0 +1,6 @@
+# Direct runtime dependencies for development/testing only.
+# Before target installation, resolve and review a Windows/Python 3.12 lock file;
+# install.ps1 deliberately refuses to install these floating ranges.
+fastapi>=0.115,<1.0
+uvicorn>=0.30,<1.0
+httpx>=0.27,<1.0

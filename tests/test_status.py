@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import json
+import unittest
+
+from app.status import public_status
+
+
+class PublicStatusTests(unittest.TestCase):
+    def test_public_projection_allows_only_coarse_connector_states(self) -> None:
+        snapshot = {
+            "generated_at": "2026-10-15T14:29:18+00:00",
+            "service": {"status": "online", "host": "private-host-marker"},
+            "model": {"status": "ready", "name": "private-model-marker"},
+            "integrations": {
+                "search": {
+                    "enabled": True,
+                    "connection": "online",
+                    "requests_today": 7,
+                    "query": "private-query-marker",
+                },
+                "yandex": {
+                    "mail": {"configured": True, "last_result": "checked", "address": "private-yandex-address"},
+                    "disk": {"configured": True, "last_result": "temporarily_unavailable", "path": "private-yandex-path"},
+                },
+            },
+            "remote_channels": {
+                "telegram": {
+                    "configured": True,
+                    "running": True,
+                    "last_result": "connected",
+                    "user_id": 123456789,
+                },
+                "mailru": {
+                    "configured": True,
+                    "running": True,
+                    "last_result": "temporarily_unavailable",
+                    "address": "private-address-marker",
+                },
+            },
+            "storage": {"messages": 99},
+        }
+
+        public = public_status(snapshot)
+
+        self.assertEqual(
+            set(public),
+            {"format", "version", "updated_at", "service", "model", "connectors", "remote_controls"},
+        )
+        self.assertEqual(public["version"], 3)
+        self.assertEqual(public["updated_at"], "2026-10-15T14:15+00:00")
+        self.assertEqual(public["service"], "online")
+        self.assertEqual(public["model"], "ready")
+        self.assertEqual(
+            public["connectors"],
+            {
+                "telegram": "online",
+                "mailru": "offline",
+                "web_search": "online",
+                "yandex_mail": "online",
+                "yandex_disk": "offline",
+            },
+        )
+        self.assertEqual(public["remote_controls"], "disabled")
+        encoded = json.dumps(public)
+        for private_marker in (
+            "private-host-marker",
+            "private-model-marker",
+            "private-query-marker",
+            "private-address-marker",
+            "private-yandex-address",
+            "private-yandex-path",
+            "123456789",
+            "requests_today",
+            "messages",
+        ):
+            self.assertNotIn(private_marker, encoded)
+
+    def test_public_projection_fails_closed_for_disabled_or_unhealthy_adapters(self) -> None:
+        snapshot = {
+            "generated_at": "2026-10-15T14:15:00+00:00",
+            "service": {"status": "unknown"},
+            "model": {"status": "unavailable"},
+            "integrations": {"search": {"enabled": True, "connection": "offline"}},
+            "remote_channels": {
+                "telegram": {"configured": True, "running": False, "last_result": "connected"},
+                "mailru": {"configured": False, "running": False, "last_result": "idle"},
+            },
+        }
+
+        public = public_status(snapshot)
+
+        self.assertEqual(public["service"], "offline")
+        self.assertEqual(public["model"], "offline")
+        self.assertEqual(
+            public["connectors"],
+            {
+                "telegram": "offline",
+                "mailru": "disabled",
+                "web_search": "offline",
+                "yandex_mail": "disabled",
+                "yandex_disk": "disabled",
+            },
+        )
+
+    def test_malformed_adapter_diagnostics_fail_closed(self) -> None:
+        public = public_status(
+            {
+                "remote_channels": {
+                    "telegram": {"configured": True, "running": True, "last_result": ["private-marker"]}
+                }
+            }
+        )
+
+        self.assertEqual(public["connectors"]["telegram"], "starting")
+        self.assertNotIn("private-marker", json.dumps(public))
+
+    def test_invalid_timestamp_is_not_copied(self) -> None:
+        public = public_status({"generated_at": "not-a-time"})
+
+        self.assertIsNone(public["updated_at"])
+        self.assertEqual(public["connectors"]["web_search"], "disabled")
+
+
+if __name__ == "__main__":
+    unittest.main()
