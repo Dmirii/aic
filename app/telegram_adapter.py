@@ -93,7 +93,11 @@ class TelegramBotAdapter:
             "transport": "long_polling",
             "text_only": self._speech_synthesizer is None,
             "voice_replies_enabled": self._speech_synthesizer is not None,
-            "voice_engine": "windows_system_voice" if self._speech_synthesizer is not None else "disabled",
+                "voice_engine": (
+                    getattr(self._speech_synthesizer, "engine_name", "local_voice")
+                    if self._speech_synthesizer is not None
+                    else "disabled"
+                ),
             "last_result": self._last_result,
         }
 
