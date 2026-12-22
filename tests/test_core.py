@@ -518,7 +518,7 @@ class CoreTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
-    def test_dashboard_marks_associated_connector_blocks(self) -> None:
+    def test_dashboard_separates_connector_cards_from_functional_blocks(self) -> None:
         page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
         markers = (
             '<section id="connectors-panel" hidden data-connector-panel="connectors">',
@@ -528,6 +528,8 @@ class CoreTests(unittest.TestCase):
             'data-connector-block="yandex-disk" data-panel-ref="yandex" hidden',
             'id="telegram-voice-status" data-connector-block="telegram" hidden',
             "document.querySelectorAll('[data-connector], [data-connector-block]')",
+            "const isCard=typeof block.dataset.connector==='string';",
+            "const visible=isCard||visibility[connector]===true;",
             'panelCounts[block.dataset.panelRef]',
         )
         for marker in markers:

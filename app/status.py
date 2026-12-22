@@ -54,11 +54,13 @@ def ui_connector_visibility(
     search: Any,
     yandex: Any,
 ) -> dict[str, bool]:
-    """Return the closed-set visibility flags for the owner-only dashboard.
+    """Return closed-set visibility flags for associated functional blocks.
 
-    Visibility describes configuration, not health: a configured adapter with
-    an offline/error state must remain visible, while an unconfigured adapter
-    must stay hidden. Unknown or malformed entries fail closed.
+    Connector cards are a separate channel inventory and remain visible for
+    unconfigured or disabled connectors. Visibility describes configuration,
+    not health: a configured adapter with an offline/error state must remain
+    visible, while an unconfigured adapter's functional block stays hidden.
+    Unknown or malformed entries fail closed.
     """
     if not isinstance(remote_channels, dict):
         remote_channels = {}
