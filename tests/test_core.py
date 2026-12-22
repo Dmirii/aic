@@ -518,6 +518,38 @@ class CoreTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_dashboard_connector_filter_and_functional_block_projection(self) -> None:
+        page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
+        markers = (
+            '<section id="connectors-panel" hidden data-connector-panel="connectors">',
+            '<section id="yandex-panel" data-connector-panel="yandex" hidden>',
+            '<a id="yandex-nav" href="#yandex-panel" data-panel-nav="yandex" hidden>',
+            'data-connector-block="yandex-mail" data-panel-ref="yandex" hidden',
+            'data-connector-block="yandex-disk" data-panel-ref="yandex" hidden',
+            'id="telegram-voice-status" data-connector-block="telegram" hidden',
+            "document.querySelectorAll('[data-connector], [data-connector-block]')",
+            "const isCard=typeof block.dataset.connector==='string';",
+            "const filteredInactive=hideInactiveConnectors&&!isCard&&onlineConnectors[connector]!==true;",
+            "const visible=isCard||(connectorVisibility[connector]===true&&!filteredInactive);",
+            "const yandexMail=renderRemoteConnector('yandex-mail',yandex.mail);",
+            'id="connector-filter-toggle"',
+            'id="connector-filter-empty"',
+            'let hideInactiveConnectors=false;',
+            'let connectorInventoryVisible=false;',
+            'let connectorVisibility=null;',
+            'function sortConnectorCards()',
+            'function applyConnectorProjection()',
+            'function applyConnectorCardFilter()',
+            'sortConnectorCards();',
+            'applyConnectorCardFilter();',
+            'panelCounts[block.dataset.panelRef]',
+        )
+        for marker in markers:
+            with self.subTest(marker=marker):
+                self.assertIn(marker, page)
+        for connector in ("mailru", "telegram", "yandex-mail", "yandex-disk", "websearch"):
+            self.assertIn(f'data-connector="{connector}" data-panel-ref="connectors"', page)
+
     def test_status_dashboard_and_static_projection_exclude_private_content(self) -> None:
         api_store = SQLiteStore(self.settings.database_path.parent / "status.sqlite3")
         api_store.initialize()
@@ -545,6 +577,16 @@ class CoreTests(unittest.TestCase):
                     self.assertEqual(status.status_code, 200)
                     self.assertEqual(status.json()["tasks"]["queued"], 1)
                     self.assertEqual(status.json()["model"]["status"], "ready")
+                    self.assertEqual(
+                        status.json()["ui_connectors"],
+                        {
+                            "mailru": False,
+                            "telegram": False,
+                            "yandex-mail": False,
+                            "yandex-disk": False,
+                            "websearch": False,
+                        },
+                    )
                     self.assertEqual(public.status_code, 200)
                     self.assertEqual(
                         set(public.json()),
@@ -563,6 +605,12 @@ class CoreTests(unittest.TestCase):
                         },
                     )
                     self.assertEqual(public.json()["remote_controls"], "disabled")
+                    self.assertNotIn("ui_connectors", public.json())
+                    self.assertIn('id="connectors-panel" hidden', page.text)
+                    self.assertIn('id="connectors-nav" href="#connectors-panel" hidden', page.text)
+                    for connector in ("mailru", "telegram", "yandex-mail", "yandex-disk", "websearch"):
+                        self.assertIn(f'data-connector="{connector}"', page.text)
+                        self.assertIn(f'id="connector-{connector}"', page.text)
                     rendered = page.text + str(status.json()) + str(public.json()) + preview.text
                     for marker in (
                         "private status chat marker",
@@ -576,11 +624,61 @@ class CoreTests(unittest.TestCase):
                     self.assertIn("Состояние и нагрузка", page.text)
                     self.assertIn("Скачать обезличенный статус", page.text)
                     self.assertIn("aic.public-status", preview.text)
-                    self.assertIn("Открыть status.json", preview.text)
+                    self.assertIn("Открыть JSON-файл статуса", preview.text)
                     self.assertIn("anchor.download='status.json'", page.text)
                     self.assertIn("link.download='status.json'", preview.text)
                     self.assertNotIn("aic-public-status-" + "v1.json", page.text)
                     self.assertNotIn('id="add-local-folder"', preview.text)
+
+        asyncio.run(scenario())
+
+    def test_status_visibility_keeps_configured_offline_connectors(self) -> None:
+        api_store = SQLiteStore(self.settings.database_path.parent / "status-visibility.sqlite3")
+        api_store.initialize()
+        app = create_app(
+            replace(self.settings, search_provider_id="disabled"),
+            api_store,
+            FakeOllama(),
+        )
+        remote_snapshot = {
+            "mailru": {"configured": True, "running": False, "last_result": "idle"},
+            "telegram": {
+                "configured": True,
+                "running": True,
+                "last_result": "temporarily_unavailable",
+            },
+        }
+        yandex_snapshot = {
+            "mail": {"configured": True, "last_result": "temporarily_unavailable"},
+            "disk": {"configured": True, "last_result": "idle"},
+        }
+
+        async def scenario() -> None:
+            async with app.router.lifespan_context(app):
+                with (
+                    patch.object(app.state.remote_channels, "snapshot", return_value=remote_snapshot),
+                    patch.object(app.state.yandex_access, "snapshot", return_value=yandex_snapshot),
+                ):
+                    transport = httpx.ASGITransport(app=app)
+                    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as client:
+                        status = await client.get("/v1/status")
+                        public = await client.get("/v1/status/public")
+                        self.assertEqual(status.status_code, 200)
+                        self.assertEqual(
+                            status.json()["ui_connectors"],
+                            {
+                                "mailru": True,
+                                "telegram": True,
+                                "yandex-mail": True,
+                                "yandex-disk": True,
+                                "websearch": False,
+                            },
+                        )
+                        self.assertEqual(public.status_code, 200)
+                        self.assertNotIn("ui_connectors", public.json())
+                        self.assertNotIn("temporarily_unavailable", public.text)
+                        self.assertEqual(public.json()["connectors"]["telegram"], "offline")
+                        self.assertEqual(public.json()["connectors"]["yandex_mail"], "offline")
 
         asyncio.run(scenario())
 
@@ -646,7 +744,7 @@ class CoreTests(unittest.TestCase):
                 async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as client:
                     page = await client.get("/")
                     self.assertIn("Импорт и восстановление данных", page.text)
-                    self.assertIn("Retention — очистка старых данных", page.text)
+                    self.assertIn("Сроки хранения — очистка старых данных", page.text)
 
                     invalid = await client.post(
                         "/v1/import/preview", json={"bundle": {"format": "invalid", "marker": marker}}

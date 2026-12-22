@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 from .channels import Channel
+from .model_provider import validate_model_name
 
 
 _SCHEMA_VERSION = 5
@@ -485,6 +486,61 @@ class SQLiteStore:
                        WHERE status = 'running'""",
                     (_now(),),
                 )
+
+    # Owner-controlled primary model --------------------------------------
+
+    def get_primary_model(self) -> str | None:
+        """Read the persistent owner selection without exposing other metadata."""
+        with self._connection() as connection:
+            table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_meta'"
+            ).fetchone()
+            if table is None:
+                return None
+            row = connection.execute(
+                "SELECT value FROM schema_meta WHERE key = 'primary_model'"
+            ).fetchone()
+        if row is None:
+            return None
+        value = row["value"]
+        if not isinstance(value, str):
+            raise ValueError("Primary model metadata is invalid.")
+        return value
+
+    def set_primary_model(self, model: str) -> None:
+        """Persist an owner selection and its audit entry in one transaction."""
+        normalized = validate_model_name(model)
+        timestamp = _now()
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = connection.execute(
+                    "SELECT value FROM schema_meta WHERE key = 'primary_model'"
+                ).fetchone()
+                previous = row["value"] if row is not None else None
+                if previous is not None and not isinstance(previous, str):
+                    raise ValueError("Primary model metadata is invalid.")
+                connection.execute(
+                    """INSERT INTO schema_meta (key, value) VALUES ('primary_model', ?)
+                       ON CONFLICT(key) DO UPDATE SET value = excluded.value""",
+                    (normalized,),
+                )
+                if previous != normalized:
+                    previous_label = previous or "OLLAMA_MODEL"
+                    summary = (
+                        "Владелец через локальный веб-интерфейс изменил основную модель: "
+                        f"{previous_label} → {normalized}."
+                    )
+                    safe_summary, _ = _redact_export_value(summary)
+                    connection.execute(
+                        """INSERT INTO journal_entries (event_type, summary, source_ref, created_at)
+                           VALUES ('primary_model_changed', ?, NULL, ?)""",
+                        (safe_summary, timestamp),
+                    )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
 
     # Conversation history -------------------------------------------------
 

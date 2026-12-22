@@ -658,6 +658,13 @@ class Orchestrator:
             self._local_day_start_utc(),
         )
 
+    def _current_model_name(self) -> str:
+        """Read the shared provider's current selection for local-only context."""
+        current_model = getattr(self.model_provider, "current_model", None)
+        if callable(current_model):
+            return current_model()
+        return self.settings.model
+
     def _generate_reply(
         self,
         channel: Channel,
@@ -683,7 +690,7 @@ class Orchestrator:
             else []
         )
         if is_local:
-            system_prompt = _SYSTEM_PROMPT + "\n\n" + system_context_text(self.settings.model)
+            system_prompt = _SYSTEM_PROMPT + "\n\n" + system_context_text(self._current_model_name())
         elif channel == Channel.MAILRU:
             system_prompt = _MAIL_REMOTE_SYSTEM_PROMPT
         else:

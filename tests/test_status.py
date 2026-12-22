@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from app.status import public_status
+from app.status import public_status, ui_connector_visibility
 
 
 class PublicStatusTests(unittest.TestCase):
@@ -20,7 +20,7 @@ class PublicStatusTests(unittest.TestCase):
                     "query": "private-query-marker",
                 },
                 "yandex": {
-                    "mail": {"configured": True, "last_result": "checked", "address": "private-yandex-address"},
+                    "mail": {"configured": True, "running": True, "last_result": "checked", "address": "private-yandex-address"},
                     "disk": {"configured": True, "last_result": "temporarily_unavailable", "path": "private-yandex-path"},
                 },
             },
@@ -30,6 +30,11 @@ class PublicStatusTests(unittest.TestCase):
                     "running": True,
                     "last_result": "connected",
                     "user_id": 123456789,
+                    "voice_diagnostic": {
+                        "stage": "piper",
+                        "code": "private-voice-diagnostic-marker",
+                        "outcome": "text_fallback_sent",
+                    },
                 },
                 "mailru": {
                     "configured": True,
@@ -70,11 +75,24 @@ class PublicStatusTests(unittest.TestCase):
             "private-address-marker",
             "private-yandex-address",
             "private-yandex-path",
+            "private-voice-diagnostic-marker",
             "123456789",
             "requests_today",
             "messages",
         ):
             self.assertNotIn(private_marker, encoded)
+
+    def test_yandex_mail_uses_the_common_email_running_state(self) -> None:
+        snapshot = {
+            "integrations": {
+                "yandex": {
+                    "mail": {"configured": True, "running": True, "last_result": "idle"},
+                }
+            }
+        }
+        self.assertEqual(public_status(snapshot)["connectors"]["yandex_mail"], "starting")
+        snapshot["integrations"]["yandex"]["mail"]["running"] = False
+        self.assertEqual(public_status(snapshot)["connectors"]["yandex_mail"], "offline")
 
     def test_public_projection_fails_closed_for_disabled_or_unhealthy_adapters(self) -> None:
         snapshot = {
@@ -120,6 +138,66 @@ class PublicStatusTests(unittest.TestCase):
 
         self.assertIsNone(public["updated_at"])
         self.assertEqual(public["connectors"]["web_search"], "disabled")
+
+
+class ConnectorVisibilityTests(unittest.TestCase):
+    def test_unconfigured_and_malformed_connectors_hide_functional_blocks(self) -> None:
+        visibility = ui_connector_visibility(
+            {
+                "mailru": {"configured": "true"},
+                "telegram": {"configured": False},
+            },
+            {"enabled": False},
+            {"mail": None, "disk": {"configured": 1}},
+        )
+        self.assertEqual(
+            visibility,
+            {
+                "mailru": False,
+                "telegram": False,
+                "yandex-mail": False,
+                "yandex-disk": False,
+                "websearch": False,
+            },
+        )
+        self.assertEqual(
+            ui_connector_visibility(None, "enabled", None),
+            {
+                "mailru": False,
+                "telegram": False,
+                "yandex-mail": False,
+                "yandex-disk": False,
+                "websearch": False,
+            },
+        )
+
+    def test_configured_offline_and_error_connectors_remain_visible(self) -> None:
+        visibility = ui_connector_visibility(
+            {
+                "mailru": {"configured": True, "running": False},
+                "telegram": {"configured": True, "running": True, "last_result": "temporarily_unavailable"},
+            },
+            {"enabled": True, "connection": "offline"},
+            {
+                "mail": {"configured": True, "last_result": "temporarily_unavailable"},
+                "disk": {"configured": True, "last_result": "idle"},
+            },
+        )
+        self.assertEqual(
+            visibility,
+            {
+                "mailru": True,
+                "telegram": True,
+                "yandex-mail": True,
+                "yandex-disk": True,
+                "websearch": True,
+            },
+        )
+
+    def test_public_projection_does_not_copy_ui_visibility(self) -> None:
+        public = public_status({"ui_connectors": {"private": "private-marker"}})
+        self.assertNotIn("ui_connectors", public)
+        self.assertNotIn("private-marker", json.dumps(public))
 
 
 if __name__ == "__main__":

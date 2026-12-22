@@ -49,6 +49,37 @@ def _on_demand_connector_state(value: Any) -> str:
     return "starting"
 
 
+def ui_connector_visibility(
+    remote_channels: Any,
+    search: Any,
+    yandex: Any,
+) -> dict[str, bool]:
+    """Return closed-set visibility flags for associated functional blocks.
+
+    Connector cards are a separate channel inventory and remain visible for
+    unconfigured or disabled connectors. Visibility describes configuration,
+    not health: a configured adapter with an offline/error state must remain
+    visible, while an unconfigured adapter's functional block stays hidden.
+    Unknown or malformed entries fail closed.
+    """
+    if not isinstance(remote_channels, dict):
+        remote_channels = {}
+    if not isinstance(yandex, dict):
+        yandex = {}
+
+    def configured(value: Any) -> bool:
+        return isinstance(value, dict) and value.get("configured") is True
+
+    search_enabled = isinstance(search, dict) and search.get("enabled") is True
+    return {
+        "mailru": configured(remote_channels.get("mailru")),
+        "telegram": configured(remote_channels.get("telegram")),
+        "yandex-mail": configured(yandex.get("mail")),
+        "yandex-disk": configured(yandex.get("disk")),
+        "websearch": search_enabled,
+    }
+
+
 def public_status(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Allowlist-only snapshot for a read-only local or intentionally public panel.
 
@@ -87,7 +118,7 @@ def public_status(snapshot: dict[str, Any]) -> dict[str, Any]:
         "telegram": _remote_channel_state(remote_channels.get("telegram")),
         "mailru": _remote_channel_state(remote_channels.get("mailru")),
         "web_search": web_search,
-        "yandex_mail": _on_demand_connector_state(yandex.get("mail")),
+        "yandex_mail": _remote_channel_state(yandex.get("mail")),
         "yandex_disk": _on_demand_connector_state(yandex.get("disk")),
     }
     # A defensive, closed set: a future adapter state cannot leak arbitrary text.
