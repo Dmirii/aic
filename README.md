@@ -64,6 +64,8 @@ The current Mail.ru `From` allowlist is not cryptographic sender authentication.
 
 ## Development checks
 
+Current Arena checks for the work registry and level-1 cycle: `tests/test_work_registry.py` (policy, approvals, budgets, API), `tests/test_work_cycle.py` (minimal evaluation set E1–E12: default-off, approved execution, budget, self-change proposals, held external steps, failure isolation, kill switch, migration, background runner), and `tests/dashboard_work_harness.js` (registry card rendering, run through `tests/test_dashboard_dom.py`). These are offline fakes; a live Ollama run and a real browser check are still required on the owner's machine.
+
 Run tests in a project-specific virtual environment:
 
 ```powershell

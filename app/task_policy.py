@@ -54,6 +54,9 @@ ACTION_RULES: dict[str, ActionRule] = {
     ),
 }
 
+# Kinds with an internal, level-1 handler in app/work_cycle.py. Others are held.
+EXECUTABLE_KINDS: frozenset[str] = frozenset({"draft.write_internal", "journal.write", "memory.propose"})
+
 # Changes to AIC itself are never executed by the task loop.
 SELF_CHANGE_KINDS: frozenset[str] = frozenset(
     {

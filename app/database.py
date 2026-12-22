@@ -2678,6 +2678,19 @@ class SQLiteStore:
                     (_now(), step_id),
                 )
 
+    @staticmethod
+    def _step_view(row: sqlite3.Row) -> dict[str, Any]:
+        from .task_policy import EXECUTABLE_KINDS, SELF_CHANGE_KINDS
+
+        view = dict(row)
+        if view["action_kind"] in EXECUTABLE_KINDS:
+            view["handler"] = "internal"
+        elif view["action_kind"] in SELF_CHANGE_KINDS:
+            view["handler"] = "proposal_only"
+        else:
+            view["handler"] = "none"
+        return view
+
     def get_work_item(self, work_item_id: str) -> dict[str, Any] | None:
         with self._connection() as connection:
             item = connection.execute("SELECT * FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
@@ -2693,7 +2706,7 @@ class SQLiteStore:
                 (work_item_id,),
             ).fetchall()
         result = dict(item)
-        result["steps"] = [dict(row) for row in steps]
+        result["steps"] = [self._step_view(row) for row in steps]
         result["pending_approvals"] = [dict(row) for row in approvals]
         return result
 

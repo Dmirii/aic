@@ -9,6 +9,10 @@ Each test is one measurable expectation about the cycle:
   E6 a failing model blocks one step and the cycle continues
   E7 kill switch disables the cycle and pauses active items
   E8 v6 databases migrate to the result columns
+  E9 background runner ticks only while enabled and stops cleanly
+  E10 background runner yields to interactive work
+  E11 registry reports which steps have a handler
+  E12 interval setting defaults to 60 s; out-of-range values fail fast like other settings
 """
 
 import sqlite3
@@ -16,8 +20,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import os
+import time
+from unittest.mock import patch
+
 from app.database import SQLiteStore
-from app.work_cycle import WorkCycle
+from app.settings import Settings
+from app.work_cycle import WorkCycle, WorkCycleRunner
 
 
 class FakeModel:
@@ -148,6 +157,62 @@ class WorkCycleEvalTests(unittest.TestCase):
             version = connection.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()[0]
         self.assertTrue({"result_text", "executed_at"} <= columns)
         self.assertEqual(version, "7")
+
+class WorkCycleRunnerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.store = SQLiteStore(Path(self._tmp.name) / "assistant.sqlite3")
+        self.store.initialize()
+        self.item = self.store.create_work_item(
+            "Журнал", "Цель", origin="aic", requested_level=1, step_budget=50
+        )
+        for index in range(5):
+            self.store.add_work_step(self.item["id"], f"Запись {index}", "journal.write")
+
+    def _executed(self) -> int:
+        return self.store.get_work_item(self.item["id"])["steps_used"]
+
+    def test_e9_runner_ticks_only_while_enabled_and_stops_cleanly(self) -> None:
+        runner = WorkCycleRunner(WorkCycle(self.store, FakeModel()), 0.02)
+        runner.start()
+        time.sleep(0.15)
+        self.assertEqual(self._executed(), 0)  # disabled: nothing runs
+        self.store.set_work_cycle_enabled(True)
+        deadline = time.time() + 3
+        while time.time() < deadline and self._executed() == 0:
+            time.sleep(0.02)
+        runner.stop()
+        self.assertFalse(runner.is_running)
+        self.assertGreaterEqual(self._executed(), 1)
+
+    def test_e10_runner_yields_to_interactive_work(self) -> None:
+        self.store.set_work_cycle_enabled(True)
+        runner = WorkCycleRunner(WorkCycle(self.store, FakeModel()), 0.02, is_busy=lambda: True)
+        runner.start()
+        time.sleep(0.15)
+        runner.stop()
+        self.assertEqual(self._executed(), 0)
+
+    def test_e11_registry_reports_handler_per_step(self) -> None:
+        item = self.store.create_work_item("Смешанная", "Цель", origin="aic", requested_level=2, step_budget=9)
+        self.store.add_work_step(item["id"], "Черновик", "draft.write_internal")
+        self.store.add_work_step(item["id"], "Письмо", "external.send_message")
+        self.store.add_work_step(item["id"], "Модель", "self.change_model")
+        handlers = [step["handler"] for step in self.store.get_work_item(item["id"])["steps"]]
+        self.assertEqual(handlers, ["internal", "none", "proposal_only"])
+
+    def test_e12_interval_setting_defaults_and_rejects_out_of_range(self) -> None:
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AIC_WORK_CYCLE_INTERVAL_SECONDS", None)
+            self.assertEqual(Settings.from_env().work_cycle_interval_seconds, 60)
+        with patch.dict(os.environ, {"AIC_WORK_CYCLE_INTERVAL_SECONDS": "30"}):
+            self.assertEqual(Settings.from_env().work_cycle_interval_seconds, 30)
+        for bad in ("1", "999999"):
+            with self.subTest(value=bad), patch.dict(os.environ, {"AIC_WORK_CYCLE_INTERVAL_SECONDS": bad}):
+                with self.assertRaises(ValueError):
+                    Settings.from_env()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,7 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .channels import Channel
 from .database import SQLiteStore
 from .model_provider import ModelProvider
-from .work_cycle import WorkCycle
+from .work_cycle import WorkCycle, WorkCycleRunner
 from .model_registry import ModelCatalogUnavailable, ModelRegistry, ModelRegistryError, ModelSelectionError
 from .local_files import (
     LocalFileError,
@@ -369,6 +369,12 @@ def create_app(
         research_workflow = None
     orchestrator = Orchestrator(settings, store, model_provider, research_workflow=research_workflow)
     task_runner = TaskRunner(store, orchestrator.scheduler)
+    work_cycle = WorkCycle(store, model_provider)
+    work_cycle_runner = WorkCycleRunner(
+        work_cycle,
+        settings.work_cycle_interval_seconds,
+        is_busy=lambda: orchestrator.scheduler.interactive_waiting,
+    )
     remote_channels = RemoteChannelService(settings, store, orchestrator)
     yandex_access = yandex_access if yandex_access is not None else YandexDataAccess(settings)
     import_previews: PreviewTokens[PreparedPortableImport] = PreviewTokens(ttl_seconds=600, max_entries=10)
@@ -390,6 +396,7 @@ def create_app(
         store.initialize()
         local_file_reader.ensure_root()
         task_runner.start()
+        work_cycle_runner.start()
         await remote_channels.start()
         try:
             start_yandex = getattr(yandex_access, "start", None)
@@ -406,6 +413,7 @@ def create_app(
                 if stop_yandex is not None:
                     await stop_yandex()
                 yandex_access.close()
+            work_cycle_runner.stop()
             task_runner.stop()
             orchestrator.scheduler.close()
             model_provider.close()
@@ -1007,7 +1015,11 @@ def create_app(
 
     @app.get("/v1/work-cycle")
     def get_work_cycle() -> dict[str, Any]:
-        return {"enabled": store.work_cycle_enabled()}
+        return {
+            "enabled": store.work_cycle_enabled(),
+            "runner_running": work_cycle_runner.is_running,
+            "interval_seconds": int(work_cycle_runner.interval_seconds),
+        }
 
     @app.put("/v1/work-cycle")
     def set_work_cycle(body: WorkCycleToggle) -> dict[str, Any]:
@@ -1015,7 +1027,7 @@ def create_app(
 
     @app.post("/v1/work-cycle/tick")
     def tick_work_cycle(max_steps: int = Query(default=1, ge=1, le=5)) -> dict[str, Any]:
-        return WorkCycle(store, model_provider).tick(max_steps)
+        return work_cycle.tick(max_steps)
 
     @app.post("/v1/work-cycle/kill-switch")
     def work_cycle_kill_switch() -> dict[str, Any]:

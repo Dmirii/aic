@@ -12,15 +12,14 @@ the only entry points; there is no background loop in this stage.
 from __future__ import annotations
 
 import logging
-from typing import Any
+import threading
+from typing import Any, Callable
 
 from .database import SQLiteStore
-from .task_policy import Decision
+from .task_policy import EXECUTABLE_KINDS, Decision
 
 logger = logging.getLogger(__name__)
 
-# Only internal, level-1 handlers exist. Anything else is held, not executed.
-EXECUTABLE_KINDS: frozenset[str] = frozenset({"draft.write_internal", "journal.write", "memory.propose"})
 MAX_TICK_STEPS = 5
 
 _DRAFT_SYSTEM_PROMPT = (
@@ -103,3 +102,46 @@ class WorkCycle:
 
     def _journal(self, event_type: str, summary: str) -> None:
         self.store.add_journal_entry(event_type, summary)
+
+
+class WorkCycleRunner:
+    """Background ticker. It only ticks while the cycle is enabled and never competes with interactive work."""
+
+    def __init__(
+        self,
+        cycle: WorkCycle,
+        interval_seconds: int,
+        is_busy: Callable[[], bool] | None = None,
+    ) -> None:
+        self.cycle = cycle
+        # Lower bound is enforced in Settings (AIC_WORK_CYCLE_INTERVAL_SECONDS, 5-3600).
+        self.interval_seconds = float(interval_seconds)
+        self._is_busy = is_busy or (lambda: False)
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    @property
+    def is_running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self) -> None:
+        if self.is_running:
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._loop, name="aic-work-cycle", daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout: float = 10.0) -> None:
+        self._stop_event.set()
+        if self._thread is not None:
+            self._thread.join(timeout=timeout)
+        self._thread = None
+
+    def _loop(self) -> None:
+        while not self._stop_event.wait(self.interval_seconds):
+            if self._is_busy():
+                continue
+            try:
+                self.cycle.tick(1)
+            except Exception:  # noqa: BLE001 - the runner must survive a failed tick
+                logger.warning("Work cycle tick failed; it will retry on the next interval.")
