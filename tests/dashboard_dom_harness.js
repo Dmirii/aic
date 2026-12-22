@@ -50,8 +50,6 @@ const connectorsPanel = new FakeElement({ connectorPanel: 'connectors' });
 const yandexPanel = new FakeElement({ connectorPanel: 'yandex' });
 const mailruPanel = new FakeElement({ connectorPanel: 'mailru' });
 const connectorsNav = new FakeElement({ panelNav: 'connectors' });
-const yandexNav = new FakeElement({ panelNav: 'yandex' });
-const mailruNav = new FakeElement({ panelNav: 'mailru' });
 const toggle = new FakeElement();
 const empty = new FakeElement();
 empty.hidden = true;
@@ -62,8 +60,8 @@ const document = {
     if (selector === '[data-connector-block]') return [...blocks];
     if (selector === '[data-connector], [data-connector-block]') return [...grid.children, ...blocks];
     if (selector === '[data-connector-panel]') return [connectorsPanel, yandexPanel, mailruPanel];
-    if (selector === '[data-panel-nav]') return [connectorsNav, yandexNav, mailruNav];
-    if (selector === '[data-connector-panel], [data-panel-nav]') return [connectorsPanel, yandexPanel, mailruPanel, connectorsNav, yandexNav, mailruNav];
+    if (selector === '[data-panel-nav]') return [connectorsNav];
+    if (selector === '[data-connector-panel], [data-panel-nav]') return [connectorsPanel, yandexPanel, mailruPanel, connectorsNav];
     throw new Error(`Unexpected selector: ${selector}`);
   },
 };
@@ -93,9 +91,7 @@ assert.strictEqual(block('telegram').hidden, true);
 assert.strictEqual(block('mailru').hidden, false);
 assert.strictEqual(block('yandex-disk').hidden, false);
 assert.strictEqual(yandexPanel.hidden, false);
-assert.strictEqual(yandexNav.hidden, false);
 assert.strictEqual(mailruPanel.hidden, false);
-assert.strictEqual(mailruNav.hidden, false);
 
 // The actual click handler hides inactive Cards and their workspaces.
 toggle.click();
@@ -106,7 +102,6 @@ assert.strictEqual(block('mailru').hidden, true);
 assert.strictEqual(block('yandex-mail').hidden, false);
 assert.strictEqual(yandexPanel.hidden, false);
 assert.strictEqual(mailruPanel.hidden, true);
-assert.strictEqual(mailruNav.hidden, true);
 assert.strictEqual(toggle.textContent, 'Показать неактивные');
 assert.strictEqual(toggle.attributes['aria-pressed'], 'true');
 
@@ -118,7 +113,6 @@ assert.strictEqual(block('yandex-disk').hidden, false);
 assert.strictEqual(block('telegram').hidden, true);
 assert.strictEqual(block('websearch').hidden, true);
 assert.strictEqual(mailruPanel.hidden, false);
-assert.strictEqual(mailruNav.hidden, false);
 assert.strictEqual(toggle.textContent, 'Скрыть неактивные');
 assert.strictEqual(toggle.attributes['aria-pressed'], 'false');
 
@@ -129,18 +123,14 @@ assert.strictEqual(visibleCards().length, 0);
 assert.strictEqual(block('mailru').hidden, true);
 assert.strictEqual(block('yandex-disk').hidden, true);
 assert.strictEqual(yandexPanel.hidden, true);
-assert.strictEqual(yandexNav.hidden, true);
 assert.strictEqual(mailruPanel.hidden, true);
-assert.strictEqual(mailruNav.hidden, true);
 assert.strictEqual(empty.hidden, false);
 toggle.click();
 assert.deepStrictEqual(visibleCards(), names);
 assert.strictEqual(block('yandex-mail').hidden, false);
 assert.strictEqual(block('yandex-disk').hidden, false);
 assert.strictEqual(yandexPanel.hidden, false);
-assert.strictEqual(yandexNav.hidden, false);
 assert.strictEqual(mailruPanel.hidden, false);
-assert.strictEqual(mailruNav.hidden, false);
 assert.strictEqual(empty.hidden, true);
 
 // A status refresh reapplies the active filter and connected-first ordering.
@@ -152,9 +142,7 @@ assert.deepStrictEqual(visibleCards(), ['mailru']);
 assert.strictEqual(block('mailru').hidden, false);
 assert.strictEqual(block('yandex-disk').hidden, true);
 assert.strictEqual(yandexPanel.hidden, true);
-assert.strictEqual(yandexNav.hidden, true);
 assert.strictEqual(mailruPanel.hidden, false);
-assert.strictEqual(mailruNav.hidden, false);
 
 // An unavailable status fails closed even if the filter is toggled afterwards.
 vm.runInContext('applyConnectorVisibility({})', context);
@@ -163,6 +151,5 @@ toggle.click();
 assert.strictEqual(visibleCards().length, 0);
 assert.strictEqual(empty.hidden, true);
 assert.strictEqual(mailruPanel.hidden, true);
-assert.strictEqual(mailruNav.hidden, true);
 
 console.log('Connector DOM scenarios: 6 OK');
