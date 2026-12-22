@@ -139,8 +139,16 @@ class DashboardDomTests(unittest.TestCase):
         self.assertIn("mailru-query", parser.ids)
         self.assertIn("mailru-results", parser.ids)
         self.assertIn('data-connector-block="mailru" data-panel-ref="mailru"', page)
-        self.assertIn('data-panel-nav="mailru"', page)
-        self.assertIn("document.querySelectorAll('main > section')", page)
+        terminal_nav = page.split('<nav class="terminal-nav"', 1)[1].split('</nav>', 1)[0]
+        self.assertIn('href="#connectors-panel"', terminal_nav)
+        self.assertNotIn('href="#yandex-panel"', terminal_nav)
+        self.assertNotIn('href="#mailru-panel"', terminal_nav)
+        connectors_fragment = page[
+            page.index('<section id="connectors-panel"') : page.index('<section id="chat-panel"')
+        ]
+        self.assertIn('<section id="yandex-panel"', connectors_fragment)
+        self.assertIn('<section id="mailru-panel"', connectors_fragment)
+        self.assertIn("document.querySelectorAll('main section')", page)
         self.assertIn('sections.forEach((section, index)', page)
         result = subprocess.run(
             ["node", "tests/dashboard_mailru_workspace_harness.js"],

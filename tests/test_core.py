@@ -598,7 +598,6 @@ class CoreTests(unittest.TestCase):
         markers = (
             '<section id="connectors-panel" hidden data-connector-panel="connectors">',
             '<section id="yandex-panel" data-connector-panel="yandex" hidden>',
-            '<a id="yandex-nav" href="#yandex-panel" data-panel-nav="yandex" hidden>',
             'data-connector-block="yandex-mail" data-panel-ref="yandex" hidden',
             'data-connector-block="yandex-disk" data-panel-ref="yandex" hidden',
             'id="telegram-voice-status" data-connector-block="telegram" hidden',
