@@ -232,6 +232,12 @@ class LocalFileImportRequest(BaseModel):
     confirm: Literal[True]
 
 
+class MailruSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: str = Field(min_length=1, max_length=120)
+
+
 class YandexMailSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -726,6 +732,39 @@ def create_app(
         else:
             status_code = 503
         return HTTPException(status_code=status_code, detail=error.user_message)
+
+    @app.post("/v1/mailru/search")
+    def search_mailru(body: MailruSearchRequest) -> dict[str, Any]:
+        try:
+            results = remote_channels.search_mailru(body.query)
+        except ValueError:
+            raise HTTPException(
+                status_code=422,
+                detail="Поиск Mail.ru отклонён: укажите фразу от 1 до 120 символов.",
+            ) from None
+        except Exception:
+            # Do not expose IMAP errors, mailbox addresses, credentials or paths.
+            raise HTTPException(
+                status_code=503,
+                detail="Mail.ru временно недоступен или не настроен. Письма не изменялись.",
+            ) from None
+        if not isinstance(results, list):
+            raise HTTPException(
+                status_code=503,
+                detail="Mail.ru вернул недопустимый ответ. Письма не изменялись.",
+            )
+        safe_results = []
+        for item in results[:5]:
+            if not isinstance(item, dict):
+                continue
+            safe_results.append(
+                {
+                    "date": item.get("date", "")[:80] if isinstance(item.get("date", ""), str) else "",
+                    "subject": item.get("subject", "")[:180] if isinstance(item.get("subject", ""), str) else "",
+                    "text": item.get("text", "")[:1000] if isinstance(item.get("text", ""), str) else "",
+                }
+            )
+        return {"count": len(safe_results), "results": safe_results, "read_only": True}
 
     @app.post("/v1/yandex/mail/search")
     def search_yandex_mail(body: YandexMailSearchRequest) -> dict[str, Any]:

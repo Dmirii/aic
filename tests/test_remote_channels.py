@@ -1003,6 +1003,24 @@ class MailruAdapterTests(unittest.TestCase):
         )
         self.assertIsNone(malformed.new_email)
 
+    def test_owner_search_reads_only_allowlisted_text_and_never_sends_mail(self) -> None:
+        imap = FakeIMAP(
+            {
+                1: self._plain_message(body=b"Invoice 4815 is ready."),
+                2: self._plain_message(sender="stranger@example.net", body=b"Invoice from an unauthorized sender."),
+            }
+        )
+        adapter = self._adapter(lambda: imap)
+
+        results = adapter.search_recent_text("invoice")
+
+        self.assertEqual(len(results), 1)
+        self.assertIn("Invoice 4815 is ready.", results[0]["text"])
+        self.assertNotIn("unauthorized sender", str(results))
+        self.assertEqual(imap.readonly_values, [True])
+        self.assertTrue(imap.logged_out)
+        self.assertEqual(self.smtp_clients, [])
+
     def test_mail_ru_search_is_bounded_to_allowlisted_recent_plain_text(self) -> None:
         class SearchModel(FakeModel):
             def chat(self, messages: list[dict[str, str]]) -> str:

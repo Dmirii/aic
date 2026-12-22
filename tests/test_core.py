@@ -518,6 +518,81 @@ class CoreTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_mailru_workspace_api_is_bounded_read_only_and_hides_transport_details(self) -> None:
+        api_store = SQLiteStore(self.settings.database_path.parent / "mailru-workspace.sqlite3")
+        api_store.initialize()
+        api_settings = replace(
+            self.settings,
+            telegram_bot_token=None,
+            telegram_allowed_user_ids=frozenset(),
+            telegram_web_search_enabled=False,
+            mailru_address=None,
+            mailru_app_password=None,
+            mailru_allowed_senders=frozenset(),
+            mailru_allowed_recipients=frozenset(),
+            yandex_mail_enabled=False,
+            yandex_disk_enabled=False,
+            search_provider_id="disabled",
+        )
+        app = create_app(api_settings, api_store, FakeOllama())
+        fixture_results = [
+            {
+                "date": "2026-12-21",
+                "subject": f"Квитанция {index}",
+                "text": "x" * 1200 if index == 0 else "Текст письма",
+                "password": "private-password-marker",
+                "address": "private-address-marker@example.org",
+            }
+            for index in range(6)
+        ]
+
+        async def scenario() -> None:
+            async with app.router.lifespan_context(app):
+                transport = httpx.ASGITransport(app=app)
+                async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as client:
+                    with patch.object(app.state.remote_channels, "search_mailru", return_value=fixture_results) as search:
+                        response = await client.post("/v1/mailru/search", json={"query": "  квитанция  "})
+                        self.assertEqual(response.status_code, 200)
+                        search.assert_called_once_with("квитанция")
+                        payload = response.json()
+                        self.assertEqual(payload["count"], 5)
+                        self.assertTrue(payload["read_only"])
+                        self.assertEqual(len(payload["results"]), 5)
+                        self.assertEqual(len(payload["results"][0]["text"]), 1000)
+                        self.assertTrue(all(set(item) == {"date", "subject", "text"} for item in payload["results"]))
+                        self.assertNotIn("private-password-marker", response.text)
+                        self.assertNotIn("private-address-marker", response.text)
+
+                    for query in ("", " ", "x" * 121):
+                        with self.subTest(query_length=len(query)), patch.object(
+                            app.state.remote_channels, "search_mailru"
+                        ) as search:
+                            invalid = await client.post("/v1/mailru/search", json={"query": query})
+                            self.assertEqual(invalid.status_code, 422)
+                            search.assert_not_called()
+
+                    with patch.object(app.state.remote_channels, "search_mailru", return_value=[]) as search:
+                        single_character = await client.post("/v1/mailru/search", json={"query": "x"})
+                        self.assertEqual(single_character.status_code, 200)
+                        search.assert_called_once_with("x")
+
+                    with patch.object(
+                        app.state.remote_channels,
+                        "search_mailru",
+                        side_effect=RuntimeError("private IMAP transport marker"),
+                    ):
+                        unavailable = await client.post("/v1/mailru/search", json={"query": "квитанция"})
+                        self.assertEqual(unavailable.status_code, 503)
+                        self.assertNotIn("private IMAP transport marker", unavailable.text)
+                        self.assertIn("Письма не изменялись", unavailable.json()["detail"])
+
+                    with patch.object(app.state.remote_channels, "search_mailru", return_value=None):
+                        malformed = await client.post("/v1/mailru/search", json={"query": "квитанция"})
+                        self.assertEqual(malformed.status_code, 503)
+                        self.assertIn("недопустимый ответ", malformed.json()["detail"])
+
+        asyncio.run(scenario())
+
     def test_dashboard_connector_filter_and_functional_block_projection(self) -> None:
         page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
         markers = (
