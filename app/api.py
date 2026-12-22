@@ -385,6 +385,7 @@ def create_app(
     web_root = Path(__file__).resolve().parents[1] / "web"
     local_ui_path = web_root / "local-dashboard.html"
     avatar_path = web_root / "aic-terminal-avatar.png"
+    favicon_path = web_root / "aic-favicon.png"
     status_preview_path = web_root / "status-dashboard.html"
     allowed_origins = {
         f"http://127.0.0.1:{settings.port}",
@@ -531,6 +532,13 @@ def create_app(
         if not avatar_path.is_file():
             raise HTTPException(status_code=404, detail="The local AIC avatar asset is not installed.")
         return FileResponse(avatar_path, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+    @app.get("/assets/aic-favicon.png")
+    @app.get("/favicon.ico")
+    def local_favicon() -> FileResponse:
+        if not favicon_path.is_file():
+            raise HTTPException(status_code=404, detail="The local AIC favicon asset is not installed.")
+        return FileResponse(favicon_path, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
     @app.get("/status-preview", response_class=HTMLResponse)
     def status_preview() -> HTMLResponse:

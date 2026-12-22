@@ -83,6 +83,7 @@ py -3.12 -m venv .venv
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | модули, потоки данных, реестр задач |
 | [`docs/permission-matrix.md`](docs/permission-matrix.md) | матрица разрешений с тестами |
 | [`docs/windows-checklist.md`](docs/windows-checklist.md) | ручная проверка на Windows |
+| [`docs/owner-test-guide.md`](docs/owner-test-guide.md) | пошаговая проверка цикла задач владельцем |
 | [`TEST-PLAN.md`](TEST-PLAN.md) | план проверок по фазам |
 | [`NEXT-AGENT-HANDOFF.md`](NEXT-AGENT-HANDOFF.md) | передача следующему агенту |
 | [`PROJECT-MISSION-AND-ROADMAP.md`](PROJECT-MISSION-AND-ROADMAP.md) | миссия, этапы, решения владельца |
