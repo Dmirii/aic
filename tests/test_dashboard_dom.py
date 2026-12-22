@@ -100,7 +100,7 @@ class DashboardDomTests(unittest.TestCase):
             'ИСТОЧНИКИ ДАННЫХ: /v1/status + /v1/model',
             'class="node-icon" transform=',
             "ТЕКУЩИЙ УРОВЕНЬ: ЛОКАЛЬНЫЙ МОДУЛЬНЫЙ МОНОЛИТ · ОГРАНИЧЕННЫЙ ПИЛОТ",
-            "НЕТ АВТОНОМНОГО ЦИКЛА",
+            "ЦИКЛ ЗАДАЧ УРОВНЯ 1 · ВЫКЛЮЧЕН ПО УМОЛЧАНИЮ",
             "Краткосрочная память",
             "Долгосрочная память / файлы",
             "ТЕКУЩИЕ ПОДКЛЮЧЕНИЯ",
@@ -236,6 +236,42 @@ class DashboardDomTests(unittest.TestCase):
         self.assertEqual(parser.filter_attributes.get("aria-pressed"), "false")
         self.assertIn("@media(max-width:620px){.connector-heading", page)
         self.assertIn(".connector-toolbar{width:100%;margin-left:0}", page)
+
+
+
+class WorkRegistryDashboardTests(unittest.TestCase):
+    def test_work_registry_block_is_present_and_renders_safely(self) -> None:
+        page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
+        parser = DashboardStructureParser()
+        parser.feed(page)
+        ids = set(parser.ids)
+        for expected in (
+            "work-registry",
+            "work-cycle-toggle",
+            "work-cycle-tick",
+            "work-cycle-kill",
+            "work-items-list",
+            "work-item-form",
+        ):
+            with self.subTest(id=expected):
+                self.assertIn(expected, ids)
+        self.assertEqual(len(parser.ids), len(set(parser.ids)), "dashboard IDs must stay unique")
+        self.assertIn("Аварийная остановка", page)
+        self.assertIn("/v1/work-cycle/kill-switch", page)
+        self.assertNotIn("innerHTML", page[page.index("const workKinds="):page.index("$('work-items-refresh')")])
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for the dashboard DOM harness")
+    def test_work_registry_dom_harness(self) -> None:
+        result = subprocess.run(
+            ["node", "tests/dashboard_work_harness.js"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        self.assertIn("Work registry DOM scenarios: 4 OK", result.stdout)
 
 
 if __name__ == "__main__":

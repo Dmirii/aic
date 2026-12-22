@@ -146,6 +146,7 @@ class Settings:
     research_max_pages: int = 5
     search_max_requests_per_day: int = 25
     search_timeout_seconds: int = 8
+    work_cycle_interval_seconds: int = 60
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -315,4 +316,5 @@ class Settings:
                 "AIC_SEARCH_MAX_REQUESTS_PER_DAY", 25, minimum=1, maximum=1000
             ),
             search_timeout_seconds=_positive_int("AIC_SEARCH_TIMEOUT_SECONDS", 8, minimum=1, maximum=30),
+            work_cycle_interval_seconds=_positive_int("AIC_WORK_CYCLE_INTERVAL_SECONDS", 60, minimum=5, maximum=3600),
         )
