@@ -17,7 +17,7 @@ from .channels import Channel
 from .model_provider import validate_model_name
 
 
-_SCHEMA_VERSION = 6
+_SCHEMA_VERSION = 7
 _FTS_TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 _CREDENTIAL_KEY_RE = re.compile(
     r"(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
@@ -240,6 +240,8 @@ CREATE TABLE IF NOT EXISTS work_steps (
     status TEXT NOT NULL CHECK (
         status IN ('pending', 'awaiting_approval', 'authorized', 'blocked', 'cancelled')
     ),
+    result_text TEXT,
+    executed_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     UNIQUE (work_item_id, position)
@@ -395,6 +397,19 @@ class SQLiteStore:
                 connection.close()
 
     @staticmethod
+    def _migrate_work_steps(connection: sqlite3.Connection) -> None:
+        """Additive v7 migration: v6 work_steps tables gain result columns."""
+
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(work_steps)").fetchall()}
+        if not columns:
+            return
+        with connection:
+            if "result_text" not in columns:
+                connection.execute("ALTER TABLE work_steps ADD COLUMN result_text TEXT")
+            if "executed_at" not in columns:
+                connection.execute("ALTER TABLE work_steps ADD COLUMN executed_at TEXT")
+
+    @staticmethod
     def _migrate_channel_constraints(connection: sqlite3.Connection) -> None:
         """Add the Mail.ru conversation channel without dropping old chat history."""
         row = connection.execute(
@@ -520,6 +535,7 @@ class SQLiteStore:
             connection.execute("PRAGMA journal_mode = WAL")
             connection.executescript(_SCHEMA)
             self._migrate_channel_constraints(connection)
+            self._migrate_work_steps(connection)
             self._ensure_message_fts(connection, rebuild=current_version < _SCHEMA_VERSION)
             with connection:
                 connection.execute(
@@ -2582,6 +2598,85 @@ class SQLiteStore:
                         (timestamp, step_id),
                     )
                 return {"decision": decision.value, "approval_id": approval_id}
+
+    # Work cycle state ------------------------------------------------------
+
+    _WORK_CYCLE_KEY = "work_cycle_enabled"
+
+    def work_cycle_enabled(self) -> bool:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT value FROM schema_meta WHERE key = ?", (self._WORK_CYCLE_KEY,)
+            ).fetchone()
+        return bool(row) and row["value"] == "1"
+
+    def set_work_cycle_enabled(self, enabled: bool) -> bool:
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    "INSERT INTO schema_meta (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (self._WORK_CYCLE_KEY, "1" if enabled else "0"),
+                )
+        return enabled
+
+    def kill_switch(self) -> dict[str, int]:
+        """Disable the work cycle and pause every active work item."""
+
+        timestamp = _now()
+        self.set_work_cycle_enabled(False)
+        with self._connection() as connection:
+            with connection:
+                cursor = connection.execute(
+                    """UPDATE work_items SET status = 'paused', error_code = 'kill_switch', updated_at = ?
+                       WHERE status = 'active'""",
+                    (timestamp,),
+                )
+                connection.execute(
+                    """UPDATE owner_approvals SET status = 'rejected', decided_at = ?
+                       WHERE status = 'pending' AND kind = 'task_scope'""",
+                    (timestamp,),
+                )
+        return {"paused_items": cursor.rowcount}
+
+    def next_pending_step(
+        self, allowed_kinds: frozenset[str] | set[str], skip_step_ids: set[str]
+    ) -> dict[str, Any] | None:
+        kinds = sorted(allowed_kinds)
+        if not kinds:
+            return None
+        kind_marks = ",".join("?" for _ in kinds)
+        skip = sorted(skip_step_ids)
+        skip_marks = ",".join("?" for _ in skip) or "''"
+        with self._connection() as connection:
+            row = connection.execute(
+                f"""SELECT s.id AS step_id, s.work_item_id, s.position, s.title AS step_title,
+                           s.action_kind, i.title AS item_title, i.goal, i.origin, i.priority
+                    FROM work_steps s JOIN work_items i ON i.id = s.work_item_id
+                    WHERE i.status = 'active' AND s.status = 'pending'
+                      AND (s.action_kind IN ({kind_marks}) OR s.action_kind LIKE 'self.%')
+                      AND s.id NOT IN ({skip_marks})
+                    ORDER BY i.priority DESC, i.created_at, s.position LIMIT 1""",
+                (*kinds, *skip),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def record_step_result(self, step_id: str, result_text: str) -> None:
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    "UPDATE work_steps SET result_text = ?, executed_at = ?, updated_at = ? WHERE id = ?",
+                    (result_text[:4000], timestamp, timestamp, step_id),
+                )
+
+    def block_step(self, step_id: str) -> None:
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    "UPDATE work_steps SET status = 'blocked', updated_at = ? WHERE id = ?",
+                    (_now(), step_id),
+                )
 
     def get_work_item(self, work_item_id: str) -> dict[str, Any] | None:
         with self._connection() as connection:

@@ -212,7 +212,7 @@ class RemoteDatabaseTests(unittest.TestCase):
 
         legacy_store = SQLiteStore(legacy_path)
         legacy_store.initialize()
-        self.assertEqual(legacy_store.status_summary()["schema_version"], 6)
+        self.assertEqual(legacy_store.status_summary()["schema_version"], 7)
         self.assertEqual(
             legacy_store.get_history(Channel.TELEGRAM, session_id, 10),
             [{"role": "user", "content": "preserve old turn"}],

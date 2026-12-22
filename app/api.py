@@ -19,6 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .channels import Channel
 from .database import SQLiteStore
 from .model_provider import ModelProvider
+from .work_cycle import WorkCycle
 from .model_registry import ModelCatalogUnavailable, ModelRegistry, ModelRegistryError, ModelSelectionError
 from .local_files import (
     LocalFileError,
@@ -283,6 +284,12 @@ class WorkStepCreate(BaseModel):
 
     title: str = Field(min_length=1, max_length=120)
     action_kind: str = Field(min_length=1, max_length=64)
+
+
+class WorkCycleToggle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
 
 
 class WorkApprovalDecision(BaseModel):
@@ -997,6 +1004,24 @@ def create_app(
             "storage_permission": "unknown",
             "trust": "untrusted_local_file",
         }
+
+    @app.get("/v1/work-cycle")
+    def get_work_cycle() -> dict[str, Any]:
+        return {"enabled": store.work_cycle_enabled()}
+
+    @app.put("/v1/work-cycle")
+    def set_work_cycle(body: WorkCycleToggle) -> dict[str, Any]:
+        return {"enabled": store.set_work_cycle_enabled(body.enabled)}
+
+    @app.post("/v1/work-cycle/tick")
+    def tick_work_cycle(max_steps: int = Query(default=1, ge=1, le=5)) -> dict[str, Any]:
+        return WorkCycle(store, model_provider).tick(max_steps)
+
+    @app.post("/v1/work-cycle/kill-switch")
+    def work_cycle_kill_switch() -> dict[str, Any]:
+        result = store.kill_switch()
+        store.add_journal_entry("work_cycle_kill_switch", f"Цикл остановлен; приостановлено задач: {result['paused_items']}.")
+        return {"enabled": False, **result}
 
     @app.get("/v1/work-items")
     def list_work_items(
