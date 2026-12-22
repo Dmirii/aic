@@ -385,6 +385,11 @@ function architectureAddRow(box,title,state,detail,tone){
   const description=document.createElement('div');description.className='small architecture-detail';description.textContent=detail;
   row.append(head,description);box.appendChild(row);
 }
+const architectureDetailLabels={
+  transport:{disabled:'выключен',long_polling:'Bot API · опрос',imap_ssl_smtp_ssl:'IMAP/SSL · SMTP/SSL',imap_ssl_read_only:'IMAP/SSL · только чтение',webdav_https_read_only:'WebDAV/HTTPS · только чтение'},
+  channelResult:{idle:'ожидание',checked:'проверено',connected:'подключено',temporarily_unavailable:'временно недоступно',invalid_update:'некорректное обновление',voice_unavailable_text_fallback:'голос недоступен · текст',voice_rejected_text_fallback:'голос отклонён · текст'}
+};
+function architectureDetailLabel(category,value){return architectureDetailLabels[category]&&architectureDetailLabels[category][value]||value;}
 function architectureRemote(value){
   if(!value||value.configured!==true)return['ВЫКЛЮЧЕН','не настроен','off'];
   if(value.running===true)return['РАБОТАЕТ','адаптер запущен','ok'];
@@ -452,11 +457,11 @@ function renderArchitecture(){
     architectureAddRow(box,'SearXNG · веб-поиск',searchState,searchDetail,searchTone);
     for(const [key,label] of [['telegram','Telegram'],['mailru','Mail.ru']]){
       const value=remote[key]||{};const state=architectureRemote(value);
-      architectureAddRow(box,label,state[0],`${state[1]}`,state[2]);
+      architectureAddRow(box,label,state[0],`${state[1]}${value.transport?` · ${architectureDetailLabel('transport',value.transport)}`:''}`,state[2]);
     }
     const ym=yandex.mail||{};let ymState='ВЫКЛЮЧЕН';let ymDetail='не настроен';let ymTone='off';
     if(ym.configured===true){ymState=ym.running===true?'ПРОВЕРКА':'НАСТРОЕН';ymDetail=ym.running===true?'фоновая проверка чтения запущена':'содержимое только по явной команде';ymTone=ym.running===true?'ok':'warn';}
-    architectureAddRow(box,'Яндекс Почта',ymState,`${ymDetail}`,ymTone);
+    architectureAddRow(box,'Яндекс Почта',ymState,`${ymDetail}${ym.last_result?` · ${architectureDetailLabel('channelResult',ym.last_result)}`:''}`,ymTone);
     const yd=yandex.disk||{};const diskConfigured=yd.configured===true;
     architectureAddRow(box,'Яндекс Диск',diskConfigured?'ПО ЗАПРОСУ':'ВЫКЛЮЧЕН',diskConfigured?'WebDAV · только чтение, без автоматического опроса':'не настроен',diskConfigured?'ok':'off');
   }
