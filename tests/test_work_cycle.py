@@ -15,6 +15,7 @@ Each test is one measurable expectation about the cycle:
   E12 interval setting defaults to 60 s; out-of-range values fail fast like other settings
 """
 
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -63,7 +64,7 @@ class WorkCycleEvalTests(unittest.TestCase):
         return item["id"]
 
     def _journal_text(self) -> str:
-        with sqlite3.connect(self.store.path) as connection:
+        with closing(sqlite3.connect(self.store.path)) as connection:
             return " ".join(row[0] + " " + row[1] for row in connection.execute("SELECT event_type, summary FROM journal_entries"))
 
     def test_e1_cycle_is_disabled_by_default(self) -> None:
@@ -147,12 +148,12 @@ class WorkCycleEvalTests(unittest.TestCase):
         path = Path(self._tmp.name) / "legacy.sqlite3"
         current = SQLiteStore(path)
         current.initialize()
-        with sqlite3.connect(path) as connection:
+        with closing(sqlite3.connect(path)) as connection:
             connection.execute("ALTER TABLE work_steps DROP COLUMN result_text")
             connection.execute("ALTER TABLE work_steps DROP COLUMN executed_at")
             connection.execute("UPDATE schema_meta SET value = '6' WHERE key = 'schema_version'")
         SQLiteStore(path).initialize()
-        with sqlite3.connect(path) as connection:
+        with closing(sqlite3.connect(path)) as connection:
             columns = {row[1] for row in connection.execute("PRAGMA table_info(work_steps)")}
             version = connection.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()[0]
         self.assertTrue({"result_text", "executed_at"} <= columns)
