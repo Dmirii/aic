@@ -86,6 +86,10 @@ py -3.12 -m venv .venv
 | [`TEST-PLAN.md`](TEST-PLAN.md) | план проверок по фазам |
 | [`NEXT-AGENT-HANDOFF.md`](NEXT-AGENT-HANDOFF.md) | передача следующему агенту |
 | [`PROJECT-MISSION-AND-ROADMAP.md`](PROJECT-MISSION-AND-ROADMAP.md) | миссия, этапы, решения владельца |
+| [`YANDEX-INTEGRATIONS.md`](YANDEX-INTEGRATIONS.md) | настройка Яндекс (только чтение) |
+| [`VOICE-DIAGNOSTICS.md`](VOICE-DIAGNOSTICS.md) | диагностика голосового пути Telegram |
+| [`WINDOWS-WEB-SEARCH-SETUP.md`](WINDOWS-WEB-SEARCH-SETUP.md) | локальный SearXNG на Windows |
+| [`searxng/README.md`](searxng/README.md) | SearXNG: исходники и обновление |
 | [`docs/technical-readme.md`](docs/technical-readme.md) | подробное техническое описание |
 
 ---
