@@ -1,0 +1,91 @@
+"""Pure policy rules for owner-approved global tasks.
+
+This module decides whether a planned step may run. It performs no I/O, calls
+no model and executes nothing. Unknown actions are denied, and changes to AIC
+itself (skills, models, connectors, safety boundaries) are only ever proposed.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum, IntEnum
+
+
+class TaskLevel(IntEnum):
+    """Maximum autonomy a global task may be granted by the owner."""
+
+    DRAFT = 1  # internal drafts, notes, journal; nothing external changes
+    CONFIRMED_ACTION = 2  # reads of approved sources and actions that need explicit approval
+    BOUNDED_AUTOMATION = 3  # narrow, repeatable processes with limits and a kill switch
+
+
+class Decision(str, Enum):
+    ALLOW = "allow"  # inside the approved scope: runs without stopping the model turn
+    OWNER_APPROVAL = "owner_approval"  # pause this step until the owner decides
+    PROPOSE_ONLY = "propose_only"  # AIC may draft a proposal, never apply it
+    DENY = "deny"  # outside policy, unknown or above the approved level
+
+
+@dataclass(frozen=True)
+class ActionRule:
+    min_level: int
+    per_action_approval: bool = False
+    summary: str = ""
+
+
+# Action kinds are fixed identifiers. Any kind not listed here is denied.
+ACTION_RULES: dict[str, ActionRule] = {
+    "draft.write_internal": ActionRule(TaskLevel.DRAFT, summary="Write internal drafts and notes"),
+    "journal.write": ActionRule(TaskLevel.DRAFT, summary="Append to the local journal"),
+    "memory.propose": ActionRule(TaskLevel.DRAFT, summary="Propose unverified memory candidates"),
+    "source.read_connector": ActionRule(
+        TaskLevel.CONFIRMED_ACTION, summary="Read an approved connector as temporary context"
+    ),
+    "web.search": ActionRule(TaskLevel.CONFIRMED_ACTION, summary="Local web search within quota"),
+    "external.send_message": ActionRule(
+        TaskLevel.CONFIRMED_ACTION, per_action_approval=True, summary="Send a message to an external party"
+    ),
+    "external.publish": ActionRule(
+        TaskLevel.CONFIRMED_ACTION, per_action_approval=True, summary="Publish content publicly"
+    ),
+    "spend.any": ActionRule(TaskLevel.CONFIRMED_ACTION, per_action_approval=True, summary="Any spending"),
+    "automation.run_recurring": ActionRule(
+        TaskLevel.BOUNDED_AUTOMATION, summary="Run an approved recurring process"
+    ),
+}
+
+# Changes to AIC itself are never executed by the task loop.
+SELF_CHANGE_KINDS: frozenset[str] = frozenset(
+    {
+        "self.change_skill",
+        "self.change_model",
+        "self.change_connector",
+        "self.change_policy",
+        "self.change_code",
+    }
+)
+
+
+def is_known_action(kind: str) -> bool:
+    return kind in ACTION_RULES or kind in SELF_CHANGE_KINDS
+
+
+def decide(kind: str, approved_level: int, action_approved: bool = False) -> Decision:
+    """Return the policy decision for one planned step.
+
+    ``approved_level`` is 0 until the owner approves the global task's scope.
+    ``action_approved`` is true only for a one-time owner approval of this step.
+    """
+
+    if kind in SELF_CHANGE_KINDS:
+        return Decision.PROPOSE_ONLY
+    rule = ACTION_RULES.get(kind)
+    if rule is None:
+        return Decision.DENY
+    if approved_level <= 0:
+        return Decision.OWNER_APPROVAL  # the task scope itself is not approved yet
+    if approved_level < rule.min_level:
+        return Decision.DENY  # the task was approved for a lower level
+    if rule.per_action_approval and not action_approved:
+        return Decision.OWNER_APPROVAL
+    return Decision.ALLOW

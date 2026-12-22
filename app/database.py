@@ -17,7 +17,7 @@ from .channels import Channel
 from .model_provider import validate_model_name
 
 
-_SCHEMA_VERSION = 5
+_SCHEMA_VERSION = 6
 _FTS_TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 _CREDENTIAL_KEY_RE = re.compile(
     r"(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
@@ -206,6 +206,58 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS ix_tasks_queue
     ON tasks (status, priority DESC, created_at);
+
+CREATE TABLE IF NOT EXISTS work_items (
+    id TEXT PRIMARY KEY,
+    origin TEXT NOT NULL CHECK (origin IN ('global', 'aic', 'user')),
+    parent_id TEXT REFERENCES work_items(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    goal TEXT NOT NULL,
+    requested_level INTEGER NOT NULL CHECK (requested_level BETWEEN 1 AND 3),
+    approved_level INTEGER NOT NULL DEFAULT 0 CHECK (approved_level BETWEEN 0 AND 3),
+    status TEXT NOT NULL CHECK (
+        status IN ('draft', 'awaiting_approval', 'active', 'paused', 'completed', 'cancelled')
+    ),
+    priority INTEGER NOT NULL DEFAULT 0 CHECK (priority BETWEEN 0 AND 9),
+    step_budget INTEGER NOT NULL CHECK (step_budget BETWEEN 1 AND 200),
+    steps_used INTEGER NOT NULL DEFAULT 0 CHECK (steps_used >= 0),
+    error_code TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_work_items_status
+    ON work_items (status, priority DESC, created_at);
+CREATE INDEX IF NOT EXISTS ix_work_items_origin
+    ON work_items (origin, status);
+
+CREATE TABLE IF NOT EXISTS work_steps (
+    id TEXT PRIMARY KEY,
+    work_item_id TEXT NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK (position >= 1),
+    title TEXT NOT NULL,
+    action_kind TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (
+        status IN ('pending', 'awaiting_approval', 'authorized', 'blocked', 'cancelled')
+    ),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (work_item_id, position)
+);
+
+CREATE TABLE IF NOT EXISTS owner_approvals (
+    id TEXT PRIMARY KEY,
+    work_item_id TEXT NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
+    step_id TEXT REFERENCES work_steps(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('task_scope', 'action', 'self_change_proposal')),
+    requested_level INTEGER NOT NULL DEFAULT 0 CHECK (requested_level BETWEEN 0 AND 4),
+    summary TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'consumed')),
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_owner_approvals_pending
+    ON owner_approvals (status, created_at);
 """
 
 
@@ -2266,6 +2318,309 @@ class SQLiteStore:
                     (target, timestamp, target, target, error_code, target, timestamp, task_id, *allowed_from),
                 )
         return self.get_task(task_id) if cursor.rowcount else None
+
+    # Unified work registry (global / aic / user) ----------------------------
+    # Rows here are planning and approval state only. Creating a step never
+    # executes it; `authorize_step` is the single policy gate.
+
+    _WORK_TITLE_MAX = 120
+    _WORK_GOAL_MAX = 1000
+    _WORK_SUMMARY_MAX = 300
+    _WORK_BUDGET_MAX = 200
+    _WORK_ORIGINS = ("global", "aic", "user")
+    _WORK_MAX_ACTIVE_SELF = 3  # capacity limit for AIC- and user-originated active items
+    _WORK_STANDING_MAX_LEVEL = 2  # AIC/user items up to this level run inside approved core scope
+
+    @staticmethod
+    def _bounded_text(value: str, limit: int, field: str) -> str:
+        text = (value or "").strip()
+        if not text or len(text) > limit:
+            raise ValueError(f"{field} must be 1-{limit} characters.")
+        return text
+
+    def create_work_item(
+        self,
+        title: str,
+        goal: str,
+        *,
+        origin: str,
+        requested_level: int,
+        step_budget: int,
+        parent_id: str | None = None,
+        priority: int = 0,
+    ) -> dict[str, Any]:
+        if origin not in self._WORK_ORIGINS:
+            raise ValueError("Unknown work origin.")
+        if requested_level not in (1, 2, 3):
+            raise ValueError("Requested level must be 1, 2 or 3.")
+        if not isinstance(step_budget, int) or not 1 <= step_budget <= self._WORK_BUDGET_MAX:
+            raise ValueError(f"Step budget must be 1-{self._WORK_BUDGET_MAX}.")
+        if not isinstance(priority, int) or not 0 <= priority <= 9:
+            raise ValueError("Priority must be 0-9.")
+        title = self._bounded_text(title, self._WORK_TITLE_MAX, "Title")
+        goal = self._bounded_text(goal, self._WORK_GOAL_MAX, "Goal")
+        # AIC and user items within the core scope are decided by AIC itself;
+        # global family goals and anything above the core level need the owner.
+        standing = origin in ("aic", "user") and requested_level <= self._WORK_STANDING_MAX_LEVEL
+        status = "active" if standing else "draft"
+        approved_level = requested_level if standing else 0
+        item_id = str(uuid4())
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                if standing and origin == "aic":
+                    active = connection.execute(
+                        "SELECT COUNT(*) FROM work_items WHERE origin IN ('aic','user') AND status = 'active'"
+                    ).fetchone()[0]
+                    if active >= self._WORK_MAX_ACTIVE_SELF:
+                        raise ValueError("Active self-originated work capacity is full.")
+                if parent_id is not None and connection.execute(
+                    "SELECT 1 FROM work_items WHERE id = ?", (parent_id,)
+                ).fetchone() is None:
+                    raise ValueError("Parent work item does not exist.")
+                connection.execute(
+                    """INSERT INTO work_items
+                       (id, origin, parent_id, title, goal, requested_level, approved_level, status,
+                        priority, step_budget, steps_used, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)""",
+                    (item_id, origin, parent_id, title, goal, requested_level, approved_level, status,
+                     priority, step_budget, timestamp, timestamp),
+                )
+        return self.get_work_item(item_id)  # type: ignore[return-value]
+
+    def add_work_step(self, work_item_id: str, title: str, action_kind: str) -> dict[str, Any] | None:
+        from .task_policy import is_known_action
+
+        if not is_known_action(action_kind):
+            raise ValueError("Unknown action kind.")
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                item = connection.execute(
+                    "SELECT status FROM work_items WHERE id = ?", (work_item_id,)
+                ).fetchone()
+                if item is None:
+                    return None
+                if item["status"] not in ("draft", "active"):
+                    raise ValueError("Steps can only be added to a draft or active work item.")
+                position = connection.execute(
+                    "SELECT COALESCE(MAX(position), 0) + 1 FROM work_steps WHERE work_item_id = ?",
+                    (work_item_id,),
+                ).fetchone()[0]
+                connection.execute(
+                    """INSERT INTO work_steps
+                       (id, work_item_id, position, title, action_kind, status, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)""",
+                    (str(uuid4()), work_item_id, position,
+                     self._bounded_text(title, self._WORK_TITLE_MAX, "Step title"),
+                     action_kind, timestamp, timestamp),
+                )
+        return self.get_work_item(work_item_id)
+
+    def request_work_item_scope(self, work_item_id: str) -> dict[str, Any] | None:
+        """Ask the owner to approve the whole scope of a draft item."""
+
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                item = connection.execute("SELECT * FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
+                if item is None:
+                    return None
+                if item["status"] != "draft":
+                    raise ValueError("Only a draft work item can request scope approval.")
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM work_steps WHERE work_item_id = ?", (work_item_id,)
+                ).fetchone()[0]
+                if count == 0:
+                    raise ValueError("A work item needs at least one step before approval.")
+                connection.execute(
+                    "UPDATE work_items SET status = 'awaiting_approval', updated_at = ? WHERE id = ?",
+                    (timestamp, work_item_id),
+                )
+                summary = f"Одобрить задачу «{item['title']}» до уровня {item['requested_level']}"
+                connection.execute(
+                    """INSERT INTO owner_approvals
+                       (id, work_item_id, step_id, kind, requested_level, summary, status, created_at)
+                       VALUES (?, ?, NULL, 'task_scope', ?, ?, 'pending', ?)""",
+                    (str(uuid4()), work_item_id, item["requested_level"],
+                     summary[: self._WORK_SUMMARY_MAX], timestamp),
+                )
+        return self.get_work_item(work_item_id)
+
+    def decide_owner_approval(self, approval_id: str, approve: bool) -> dict[str, Any] | None:
+        timestamp = _now()
+        new_status = "approved" if approve else "rejected"
+        with self._connection() as connection:
+            with connection:
+                approval = connection.execute(
+                    "SELECT * FROM owner_approvals WHERE id = ? AND status = 'pending'", (approval_id,)
+                ).fetchone()
+                if approval is None:
+                    return None
+                connection.execute(
+                    "UPDATE owner_approvals SET status = ?, decided_at = ? WHERE id = ?",
+                    (new_status, timestamp, approval_id),
+                )
+                if approval["kind"] == "task_scope":
+                    if approve:
+                        connection.execute(
+                            """UPDATE work_items SET status = 'active', approved_level = requested_level,
+                                   updated_at = ? WHERE id = ? AND status = 'awaiting_approval'""",
+                            (timestamp, approval["work_item_id"]),
+                        )
+                    else:
+                        connection.execute(
+                            """UPDATE work_items SET status = 'draft', approved_level = 0, updated_at = ?
+                               WHERE id = ? AND status = 'awaiting_approval'""",
+                            (timestamp, approval["work_item_id"]),
+                        )
+        return {"id": approval_id, "status": new_status}
+
+    def set_work_item_status(self, work_item_id: str, action: str) -> dict[str, Any] | None:
+        transitions = {
+            "pause": (("active",), "paused"),
+            "resume": (("paused",), "active"),
+            "complete": (("active",), "completed"),
+            "cancel": (("draft", "awaiting_approval", "active", "paused"), "cancelled"),
+        }
+        if action not in transitions:
+            raise ValueError("Unsupported work item transition.")
+        allowed_from, target = transitions[action]
+        placeholders = ",".join("?" for _ in allowed_from)
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                cursor = connection.execute(
+                    f"""UPDATE work_items SET status = ?, updated_at = ?,
+                            completed_at = CASE WHEN ? IN ('completed', 'cancelled') THEN ? ELSE completed_at END,
+                            error_code = CASE WHEN ? = 'active' THEN NULL ELSE error_code END
+                        WHERE id = ? AND status IN ({placeholders})""",
+                    (target, timestamp, target, timestamp, target, work_item_id, *allowed_from),
+                )
+                if cursor.rowcount and target == "cancelled":
+                    connection.execute(
+                        """UPDATE owner_approvals SET status = 'rejected', decided_at = ?
+                           WHERE work_item_id = ? AND status = 'pending'""",
+                        (timestamp, work_item_id),
+                    )
+        return self.get_work_item(work_item_id) if cursor.rowcount else None
+
+    def authorize_step(self, work_item_id: str, step_id: str) -> dict[str, Any] | None:
+        """Single policy gate for one planned step. Executes nothing."""
+
+        from .task_policy import Decision, decide
+
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                item = connection.execute("SELECT * FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
+                step = connection.execute(
+                    "SELECT * FROM work_steps WHERE id = ? AND work_item_id = ?", (step_id, work_item_id)
+                ).fetchone()
+                if item is None or step is None:
+                    return None
+                if item["status"] != "active":
+                    return {"decision": Decision.DENY.value, "reason": "item_not_active"}
+                if item["steps_used"] >= item["step_budget"]:
+                    connection.execute(
+                        """UPDATE work_items SET status = 'paused', error_code = 'budget_exhausted',
+                               updated_at = ? WHERE id = ?""",
+                        (timestamp, work_item_id),
+                    )
+                    return {"decision": Decision.DENY.value, "reason": "budget_exhausted"}
+
+                approved = connection.execute(
+                    """SELECT id FROM owner_approvals
+                       WHERE step_id = ? AND kind = 'action' AND status = 'approved' LIMIT 1""",
+                    (step_id,),
+                ).fetchone()
+                decision = decide(step["action_kind"], item["approved_level"], approved is not None)
+
+                if decision is Decision.ALLOW:
+                    if approved is not None:
+                        connection.execute(
+                            "UPDATE owner_approvals SET status = 'consumed' WHERE id = ?", (approved["id"],)
+                        )
+                    connection.execute(
+                        "UPDATE work_items SET steps_used = steps_used + 1, updated_at = ? WHERE id = ?",
+                        (timestamp, work_item_id),
+                    )
+                    connection.execute(
+                        "UPDATE work_steps SET status = 'authorized', updated_at = ? WHERE id = ?",
+                        (timestamp, step_id),
+                    )
+                    return {"decision": decision.value}
+
+                if decision is Decision.DENY:
+                    connection.execute(
+                        "UPDATE work_steps SET status = 'blocked', updated_at = ? WHERE id = ?",
+                        (timestamp, step_id),
+                    )
+                    return {"decision": decision.value, "reason": "outside_policy"}
+
+                if decision is Decision.OWNER_APPROVAL and item["approved_level"] <= 0:
+                    return {"decision": decision.value, "reason": "task_scope_required"}
+
+                kind = "action" if decision is Decision.OWNER_APPROVAL else "self_change_proposal"
+                existing = connection.execute(
+                    """SELECT id FROM owner_approvals
+                       WHERE step_id = ? AND kind = ? AND status = 'pending' LIMIT 1""",
+                    (step_id, kind),
+                ).fetchone()
+                approval_id = existing["id"] if existing else str(uuid4())
+                if existing is None:
+                    connection.execute(
+                        """INSERT INTO owner_approvals
+                           (id, work_item_id, step_id, kind, requested_level, summary, status, created_at)
+                           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)""",
+                        (approval_id, work_item_id, step_id, kind, item["approved_level"],
+                         step["title"][: self._WORK_SUMMARY_MAX], timestamp),
+                    )
+                if kind == "action":
+                    connection.execute(
+                        "UPDATE work_steps SET status = 'awaiting_approval', updated_at = ? WHERE id = ?",
+                        (timestamp, step_id),
+                    )
+                return {"decision": decision.value, "approval_id": approval_id}
+
+    def get_work_item(self, work_item_id: str) -> dict[str, Any] | None:
+        with self._connection() as connection:
+            item = connection.execute("SELECT * FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
+            if item is None:
+                return None
+            steps = connection.execute(
+                "SELECT * FROM work_steps WHERE work_item_id = ? ORDER BY position", (work_item_id,)
+            ).fetchall()
+            approvals = connection.execute(
+                """SELECT id, step_id, kind, requested_level, summary, status, created_at
+                   FROM owner_approvals WHERE work_item_id = ? AND status = 'pending'
+                   ORDER BY created_at""",
+                (work_item_id,),
+            ).fetchall()
+        result = dict(item)
+        result["steps"] = [dict(row) for row in steps]
+        result["pending_approvals"] = [dict(row) for row in approvals]
+        return result
+
+    def list_work_items(
+        self, *, origin: str | None = None, status: str | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit), 200))
+        clauses, params = [], []
+        if origin:
+            clauses.append("origin = ?")
+            params.append(origin)
+        if status:
+            clauses.append("status = ?")
+            params.append(status)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connection() as connection:
+            rows = connection.execute(
+                f"SELECT * FROM work_items {where} ORDER BY priority DESC, created_at DESC LIMIT ?",
+                (*params, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
 
     # Metadata-only audit ---------------------------------------------------
 
