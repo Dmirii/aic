@@ -39,6 +39,14 @@ The accessible Arena copy is still a development workspace. The Windows target i
 - `MailActionPlanner` receives only the current mail plus allowed recipient addresses and returns a strict JSON proposal. AIC may initiate at most one new text email per incoming mail without per-message confirmation; application code validates the exact recipient allowlist and bounds/sanitizes subject/body before SMTP. Replies and new messages share a rolling 24-hour limit (default 3 attempts); uncertain SMTP sends are not retried automatically. There is no idle/periodic autonomous mail scheduler.
 - Remote sessions use pseudonymous contact IDs and do not receive local profile, memory or verified knowledge. Text conversation history is stored locally; audit/outbox metadata contains fixed outcomes and contact hashes, not configured email addresses. Successfully delivered/closed reply text is cleared from the dedupe row. Mail sender authentication currently trusts a normalized `From` allowlist match; SPF/DKIM/DMARC checks are not implemented.
 
+## Work registry and level-1 cycle (2026-12-22)
+
+- Unified work registry (`work_items`, `work_steps`, `owner_approvals`, schema v7) for global, AIC and user origins. Owner approves global scope; AIC and user items up to level 2 run inside the approved core scope.
+- Single policy gate (`task_policy.decide` and `SQLiteStore.authorize_step`). Unknown actions are denied; changes to AIC itself are only proposed.
+- Level-1 cycle (`app/work_cycle.py`): internal handlers only (draft through the model, journal entry, unverified memory candidate). Journal records kinds and titles, never draft text. Disabled by default; manual tick, background runner (`AIC_WORK_CYCLE_INTERVAL_SECONDS`), kill switch that pauses active items.
+- Dashboard block «Реестр задач AIC» in the task section; architecture panel states the cycle is off by default.
+- Owner decision 2026-12-22: per-action approval for external messages and publishing inside an approved level was removed; spending remains a separate owner decision.
+
 ## Verification
 
 See [`TEST-PLAN.md`](TEST-PLAN.md) for the full status matrix and staged Windows/Telegram/Mail.ru checks.
@@ -57,6 +65,7 @@ See [`TEST-PLAN.md`](TEST-PLAN.md) for the full status matrix and staged Windows
 
 ## Not done / next increments
 
+0. Work cycle has not been run against a live Ollama model, in a real browser or on Windows. Follow `docs/windows-checklist.md`. Scheduled background ticks are only verified against fakes and the local server.
 1. The current Arena source—including Yandex Mail/Disk, safe Mail.ru preflight, local-only system context and durable history archive—has not been transferred to Windows. Do not transfer/overlay this increment without the owner's separate explicit request. If authorized later, preserve `.env`, `requirements.lock`, `data` and `.venv`, then run compile/full tests on Windows/Python 3.12 before starting AIC. Native folder picker, history browser restoration, Windows RAM/version APIs, selected-root persistence/removal and physical Surface 4 rendering remain unverified.
 2. Telegram is reported online, but no test send or live Telegram web search is confirmed. AIC opens locally; Mail.ru still reports a failed poll. The owner reports `Test-NetConnection` to IMAP TCP/993 returns `True` and the app-password scope includes all Mail.ru services; this does not verify IMAP login/TLS/INBOX. Run the new sanitized read-only preflight; do not share secrets or exact IDs/addresses.
 3. Before live autonomous sending, validate trusted sender authentication. Current Mail.ru authorization matches the normalized `From` header to the sender allowlist and has not implemented SPF/DKIM/DMARC checks; spoof resistance is therefore not proven. Test this in the real mailbox before enabling autonomous sends.

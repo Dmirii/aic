@@ -21,6 +21,12 @@
 | Yandex Mail + Disk | **IMPLEMENTED WITH FAKES / NO LIVE CONNECTION** | Independent `.env` opt-ins, on-demand IMAP/WebDAV adapters, API/UI commands and coarse status were tested against fake IMAP and `httpx.MockTransport`. No real password, mailbox read, WebDAV request or tariff check was used; the current source is not on Windows. |
 | Live web research | **LOCAL WEB-UI SEARCH PASS (USER-REPORTED)** | Owner reports the local web UI returned the requested information after SearXNG health passed. Arena tests use fixtures only; public-page fetch behavior and a Telegram search request are not live-tested. The new Telegram route requires its explicit `.env` opt-in. |
 
+## Phase H — work registry and level-1 cycle (2026-12-22)
+
+Automated: `tests/test_work_registry.py`, `tests/test_work_cycle.py`, `tests/test_work_e2e.py`, `tests/test_permission_matrix.py`, `tests/dashboard_work_harness.js`. Arena offline total: 292 Python tests OK.
+
+Manual on Windows: follow `docs/windows-checklist.md` sections 1–5. Pass criteria: draft produced by Ollama, journal without draft text, steps without a handler not executed, background tick works at the configured interval, kill switch pauses active items.
+
 ## Phase A — automated suite (Arena and user-reported Windows run)
 
 ```powershell
@@ -116,6 +122,8 @@ See [`STATUS-MONITOR.md`](STATUS-MONITOR.md) for the owner-controlled manual pro
 4. The owner has not selected a publication workflow. The page's download is manual; the snapshot is public, may remain in Git history, and must not be uploaded automatically or with a token until the owner explicitly chooses a workflow. The preferred presentation/update cadence is about twice daily; no scheduler is configured. No public Pages deployment or tablet-browser visual check has yet been performed.
 
 ## Pass criteria and reporting
+
+Work-registry and cycle results are reported with the checklist in `docs/windows-checklist.md`, section 7.
 
 - Record each phase as `PASS`, `FAIL`, `BLOCKED`, or `NOT READY`; include only sanitized outcomes and test IDs.
 - Keep credentials, personal IDs/addresses, message bodies, real filenames, and voice samples out of logs and this plan.
