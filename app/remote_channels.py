@@ -58,6 +58,13 @@ class RemoteChannelService:
     def enabled(self) -> bool:
         return bool(self._adapters)
 
+    def search_mailru(self, query: str) -> list[dict[str, str]]:
+        """Run the adapter's bounded, read-only recent-message search."""
+        for adapter in self._adapters:
+            if adapter.name == "mailru":
+                return adapter.search_recent_text(query, limit=5)
+        raise RuntimeError("Mail.ru connector is not configured")
+
     def snapshot(self) -> dict[str, dict[str, Any]]:
         snapshots = {adapter.name: adapter.snapshot() for adapter in self._adapters}
         for name in ("telegram", "mailru"):

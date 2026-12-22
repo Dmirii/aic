@@ -130,6 +130,33 @@ class DashboardDomTests(unittest.TestCase):
         )
         self.assertIn("Architecture DOM scenarios: 5 OK", result.stdout)
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for the Mail.ru workspace harness")
+    def test_mailru_workspace_search_and_collapse_keep_status_visible(self) -> None:
+        page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
+        parser = DashboardStructureParser()
+        parser.feed(page)
+        self.assertIn("mailru-panel", parser.ids)
+        self.assertIn("mailru-query", parser.ids)
+        self.assertIn("mailru-results", parser.ids)
+        self.assertIn('data-connector-block="mailru" data-panel-ref="mailru"', page)
+        self.assertIn('data-panel-nav="mailru"', page)
+        self.assertIn("document.querySelectorAll('main > section')", page)
+        self.assertIn('sections.forEach((section, index)', page)
+        result = subprocess.run(
+            ["node", "tests/dashboard_mailru_workspace_harness.js"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(
+            result.returncode,
+            0,
+            msg=f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
+        )
+        self.assertIn("Mail.ru workspace and collapsible sections: 7 OK", result.stdout)
+
     def test_visible_interface_wording_uses_russian_labels(self) -> None:
         local = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
         status = (PROJECT_ROOT / "web/status-dashboard.html").read_text(encoding="utf-8")
