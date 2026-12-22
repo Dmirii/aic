@@ -108,9 +108,9 @@ async function main() {
   // 1. Before the first response, the panel is explicitly in a loading state.
   render(undefined, undefined);
   assert.strictEqual(connections.children.length, 1);
-  assert.strictEqual(rowInfo(connections.children[0]).state, 'LOADING');
+  assert.strictEqual(rowInfo(connections.children[0]).state, 'ЗАГРУЗКА');
   assert(models.children[0].textContent.includes('Загружаю каталог'));
-  assert.strictEqual(source.textContent, 'LOADING / LOCAL API');
+  assert.strictEqual(source.textContent, 'ЗАГРУЗКА / ЛОКАЛЬНЫЙ API');
 
   // 2. Live status and the installed model catalog are rendered independently.
   render({
@@ -133,24 +133,24 @@ async function main() {
     available_models: ['llama3.2:latest', 'qwen2.5:latest'],
   });
   const live = rowsByTitle();
-  assert.strictEqual(live['AIC API'].state, 'ONLINE');
-  assert.strictEqual(live['Ollama · модель'].state, 'READY');
-  assert.strictEqual(live['SearXNG · web search'].state, 'ONLINE');
-  assert.strictEqual(live.Telegram.state, 'RUNNING');
-  assert.strictEqual(live['Mail.ru'].state, 'CONFIGURED');
-  assert.strictEqual(live['Yandex Mail'].state, 'PREFLIGHT');
-  assert.strictEqual(live['Yandex Disk'].state, 'ON DEMAND');
+  assert.strictEqual(live['AIC · API'].state, 'РАБОТАЕТ');
+  assert.strictEqual(live['Ollama · модель'].state, 'ГОТОВ');
+  assert.strictEqual(live['SearXNG · веб-поиск'].state, 'РАБОТАЕТ');
+  assert.strictEqual(live.Telegram.state, 'РАБОТАЕТ');
+  assert.strictEqual(live['Mail.ru'].state, 'НАСТРОЕН');
+  assert.strictEqual(live['Яндекс Почта'].state, 'ПРОВЕРКА');
+  assert.strictEqual(live['Яндекс Диск'].state, 'ПО ЗАПРОСУ');
   assert(live['Ollama · модель'].detail.includes('llama3.2:latest'));
   assert.strictEqual(models.children.length, 3);
-  assert(models.children[1].textContent.includes('[CURRENT] llama3.2:latest'));
+  assert(models.children[1].textContent.includes('[ТЕКУЩАЯ] llama3.2:latest'));
   assert(models.children[1].className.includes('architecture-current'));
   assert(models.children[2].textContent.includes('qwen2.5:latest'));
-  assert.strictEqual(states.ollama.textContent, 'READY');
-  assert.strictEqual(source.textContent, 'LIVE / LOCAL API');
+  assert.strictEqual(states.ollama.textContent, 'ГОТОВ');
+  assert.strictEqual(source.textContent, 'ДАННЫЕ / ЛОКАЛЬНЫЙ API');
   assert.strictEqual(lamps.ollama.className, 'lamp ok');
   assert.strictEqual(states.ollama.className, 'node-status ok');
-  assert.strictEqual(states.telegram.textContent, 'RUNNING');
-  assert.strictEqual(states.mailru.textContent, 'CONFIGURED');
+  assert.strictEqual(states.telegram.textContent, 'РАБОТАЕТ');
+  assert.strictEqual(states.mailru.textContent, 'НАСТРОЕН');
   assert.strictEqual(lamps.mailru.className, 'architecture-lamp warn');
 
   // 3. Disabled and unavailable services never receive a success-looking state.
@@ -172,27 +172,27 @@ async function main() {
     error: 'catalog offline',
   });
   const unavailable = rowsByTitle();
-  assert.strictEqual(unavailable['Ollama · модель'].state, 'UNAVAILABLE');
-  assert.strictEqual(unavailable['SearXNG · web search'].state, 'DISABLED');
-  assert.strictEqual(unavailable.Telegram.state, 'DISABLED');
-  assert.strictEqual(unavailable['Mail.ru'].state, 'CONFIGURED');
-  assert.strictEqual(unavailable['Yandex Mail'].state, 'DISABLED');
-  assert.strictEqual(unavailable['Yandex Disk'].state, 'DISABLED');
+  assert.strictEqual(unavailable['Ollama · модель'].state, 'НЕДОСТУПЕН');
+  assert.strictEqual(unavailable['SearXNG · веб-поиск'].state, 'ВЫКЛЮЧЕН');
+  assert.strictEqual(unavailable.Telegram.state, 'ВЫКЛЮЧЕН');
+  assert.strictEqual(unavailable['Mail.ru'].state, 'НАСТРОЕН');
+  assert.strictEqual(unavailable['Яндекс Почта'].state, 'ВЫКЛЮЧЕН');
+  assert.strictEqual(unavailable['Яндекс Диск'].state, 'ВЫКЛЮЧЕН');
   assert.strictEqual(models.children.length, 1);
   assert(models.children[0].textContent.includes('catalog offline'));
-  assert.strictEqual(states.ollama.textContent, 'UNAVAILABLE');
-  assert.strictEqual(states.telegram.textContent, 'DISABLED');
+  assert.strictEqual(states.ollama.textContent, 'НЕДОСТУПЕН');
+  assert.strictEqual(states.telegram.textContent, 'ВЫКЛЮЧЕН');
   assert.strictEqual(lamps.telegram.className, 'architecture-lamp off');
-  assert.strictEqual(states.search.textContent, 'DISABLED');
+  assert.strictEqual(states.search.textContent, 'ВЫКЛЮЧЕН');
 
   // 4. A failed status/model refresh clears stale rows instead of showing them as live.
   render(null, null);
   assert.strictEqual(connections.children.length, 1);
-  assert.strictEqual(rowInfo(connections.children[0]).state, 'UNAVAILABLE');
+  assert.strictEqual(rowInfo(connections.children[0]).state, 'НЕДОСТУПЕН');
   assert.strictEqual(models.children.length, 1);
   assert(models.children[0].textContent.includes('Настройки модели недоступны'));
-  assert.strictEqual(states.api.textContent, 'UNAVAILABLE');
-  assert.strictEqual(source.textContent, 'API UNAVAILABLE');
+  assert.strictEqual(states.api.textContent, 'НЕДОСТУПЕН');
+  assert.strictEqual(source.textContent, 'API НЕДОСТУПЕН');
   assert.strictEqual(lamps.api.className, 'architecture-lamp warn');
 
   // 5. The refresh control reloads both existing owner-only endpoints.

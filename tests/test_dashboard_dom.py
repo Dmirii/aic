@@ -97,23 +97,24 @@ class DashboardDomTests(unittest.TestCase):
             'data-architecture-lamp="browser"',
             'data-architecture-state="ollama"',
             'data-architecture-source="api"',
-            'DATA SOURCES: /v1/status + /v1/model',
+            'ИСТОЧНИКИ ДАННЫХ: /v1/status + /v1/model',
             'class="node-icon" transform=',
-            "CURRENT LEVEL: LOCAL MODULAR MONOLITH · CONTROLLED PILOT",
-            "NO AUTONOMOUS LOOP",
-            "Short-term memory",
-            "Long-term memory / files",
+            "ТЕКУЩИЙ УРОВЕНЬ: ЛОКАЛЬНЫЙ МОДУЛЬНЫЙ МОНОЛИТ · ОГРАНИЧЕННЫЙ ПИЛОТ",
+            "НЕТ АВТОНОМНОГО ЦИКЛА",
+            "Краткосрочная память",
+            "Долгосрочная память / файлы",
             "ТЕКУЩИЕ ПОДКЛЮЧЕНИЯ",
             "ЛОКАЛЬНЫЕ МОДЕЛИ",
-            "PLANNED · НЕ ПОДКЛЮЧЕНО",
-            "Agent Skills",
-            "MCP client / server",
-            "Global coordinator",
+            "В ПЛАНАХ · НЕ ПОДКЛЮЧЕНО",
+            "Навыки агента",
+            "Клиент и сервер MCP",
+            "Глобальный координатор",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, page)
         self.assertNotIn("DEMO / VISUAL PROTOTYPE", page)
         self.assertEqual(page.count('class="node-icon" transform='), 14)
+        self.assertEqual(page.count('data-architecture-status="PLANNED"'), 7)
         result = subprocess.run(
             ["node", "tests/dashboard_architecture_harness.js"],
             cwd=PROJECT_ROOT,
@@ -128,6 +129,52 @@ class DashboardDomTests(unittest.TestCase):
             msg=f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
         )
         self.assertIn("Architecture DOM scenarios: 5 OK", result.stdout)
+
+    def test_visible_interface_wording_uses_russian_labels(self) -> None:
+        local = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
+        status = (PROJECT_ROOT / "web/status-dashboard.html").read_text(encoding="utf-8")
+        for marker in (
+            "AIC · ЛОКАЛЬНЫЙ ПЕРСОНАЛЬНЫЙ ТЕРМИНАЛ",
+            "06 / СОСТОЯНИЕ ЯДРА",
+            "09 / ОЧЕРЕДЬ ЗАДАЧ",
+            "01 / ЛОКАЛЬНЫЙ ЧАТ",
+            "05 / ПРОФИЛЬ ВЛАДЕЛЬЦА",
+            "04 / БАЗА ЗНАНИЙ",
+            "ТЕРМИНАЛ ГОТОВ // ОЖИДАЮ ВВОД",
+            "Фоновая проверка IMAP только для чтения",
+            "interfaceLabel('memoryKind',item.kind)",
+            "interfaceLabel('service',s.service.status)",
+        ):
+            with self.subTest(local_marker=marker):
+                self.assertIn(marker, local)
+        for marker in (
+            "AIC · ТЕРМИНАЛ МОНИТОРИНГА",
+            "ТОЛЬКО ЧТЕНИЕ // БЕЗ УДАЛЁННОГО УПРАВЛЕНИЯ",
+            "00 / ЯДРО",
+            "ДАННЫЕ · ЛОКАЛЬНО",
+            "ОЖИДАНИЕ СНИМКА",
+        ):
+            with self.subTest(status_marker=marker):
+                self.assertIn(marker, status)
+        for old in (
+            "AIC · PERSONAL COMPUTING TERMINAL",
+            "06 / CORE STATUS",
+            "09 / TASK QUEUE",
+            "01 / LOCAL CHAT",
+            "Agent Skills",
+            "явный read-only",
+        ):
+            with self.subTest(old_local_marker=old):
+                self.assertNotIn(old, local)
+        for old in (
+            "AIC · STATUS TERMINAL",
+            "READ-ONLY // NO REMOTE CONTROLS",
+            "00 / CORE",
+            "LIVE · ЛОКАЛЬНО",
+            "WAITING FOR SNAPSHOT",
+        ):
+            with self.subTest(old_status_marker=old):
+                self.assertNotIn(old, status)
 
     def test_status_navigation_targets_real_sections_and_filter_placement(self) -> None:
         page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")

@@ -624,7 +624,7 @@ class CoreTests(unittest.TestCase):
                     self.assertIn("Состояние и нагрузка", page.text)
                     self.assertIn("Скачать обезличенный статус", page.text)
                     self.assertIn("aic.public-status", preview.text)
-                    self.assertIn("Открыть status.json", preview.text)
+                    self.assertIn("Открыть JSON-файл статуса", preview.text)
                     self.assertIn("anchor.download='status.json'", page.text)
                     self.assertIn("link.download='status.json'", preview.text)
                     self.assertNotIn("aic-public-status-" + "v1.json", page.text)
@@ -744,7 +744,7 @@ class CoreTests(unittest.TestCase):
                 async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as client:
                     page = await client.get("/")
                     self.assertIn("Импорт и восстановление данных", page.text)
-                    self.assertIn("Retention — очистка старых данных", page.text)
+                    self.assertIn("Сроки хранения — очистка старых данных", page.text)
 
                     invalid = await client.post(
                         "/v1/import/preview", json={"bundle": {"format": "invalid", "marker": marker}}
