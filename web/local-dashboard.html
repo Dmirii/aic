@@ -393,8 +393,12 @@ const architectureDetailLabels={
 function architectureDetailLabel(category,value){return architectureDetailLabels[category]&&architectureDetailLabels[category][value]||value;}
 function architectureRemote(value){
   if(!value||value.configured!==true)return['ВЫКЛЮЧЕН','не настроен','off'];
-  if(value.running===true)return['РАБОТАЕТ','адаптер запущен','ok'];
-  return['НАСТРОЕН','настроен, адаптер не запущен','warn'];
+  if(value.running!==true)return['НАСТРОЕН','настроен, адаптер не запущен','warn'];
+  const result=value.last_result;
+  if(result==='connected'||result==='checked')return['РАБОТАЕТ','на связи','ok'];
+  if(result==='temporarily_unavailable')return['НЕТ СВЯЗИ','временно недоступен','warn'];
+  if(!result||result==='idle')return['ЗАПУСК','первая проверка связи не завершена','warn'];
+  return['ОШИБКА','последняя проверка не прошла','warn'];
 }
 function updateArchitectureLamps(s,m){
   if(typeof document.querySelector!=='function')return;
@@ -460,9 +464,8 @@ function renderArchitecture(){
       const value=remote[key]||{};const state=architectureRemote(value);
       architectureAddRow(box,label,state[0],`${state[1]}${value.transport?` · ${architectureDetailLabel('transport',value.transport)}`:''}`,state[2]);
     }
-    const ym=yandex.mail||{};let ymState='ВЫКЛЮЧЕН';let ymDetail='не настроен';let ymTone='off';
-    if(ym.configured===true){ymState=ym.running===true?'ПРОВЕРКА':'НАСТРОЕН';ymDetail=ym.running===true?'фоновая проверка чтения запущена':'содержимое только по явной команде';ymTone=ym.running===true?'ok':'warn';}
-    architectureAddRow(box,'Яндекс Почта',ymState,`${ymDetail}${ym.last_result?` · ${architectureDetailLabel('channelResult',ym.last_result)}`:''}`,ymTone);
+    const ym=yandex.mail||{};const [ymState,ymDetail,ymTone]=architectureRemote(ym);
+    architectureAddRow(box,'Яндекс Почта',ymState,`${ymDetail}${ym.last_result?` · ${architectureDetailLabel('channelResult',ym.last_result)}`:''} · содержимое только по явной команде`,ymTone);
     const yd=yandex.disk||{};const diskConfigured=yd.configured===true;
     architectureAddRow(box,'Яндекс Диск',diskConfigured?'ПО ЗАПРОСУ':'ВЫКЛЮЧЕН',diskConfigured?'WebDAV · только чтение, без автоматического опроса':'не настроен',diskConfigured?'ok':'off');
   }
@@ -603,7 +606,7 @@ async function previewLocalFile(rootId,relativePath){clearLocalFilePreview();$('
 async function scanLocalFiles(rootId,rootLabel){clearLocalFilePreview();$('local-files-list').replaceChildren();$('local-files-status').textContent=`Сканирую вручную только «${rootLabel}»…`;try{const result=await readJson(await fetch(`/v1/local-files?root_id=${encodeURIComponent(rootId)}`,{cache:'no-store'}));const skipped=Object.values(result.skipped||{}).reduce((sum,value)=>sum+value,0);$('local-files-status').textContent=`${rootLabel}: ${result.files.length} файлов · просмотрено элементов: ${result.entries_examined} · пропущено: ${skipped}${result.traversal_limited?' · достигнут лимит обхода':''}.`;if(!result.files.length){const empty=document.createElement('div');empty.className='entry';empty.textContent='Подходящих файлов в выбранной папке не найдено.';$('local-files-list').appendChild(empty);return;}for(const file of result.files){const row=document.createElement('div');row.className='entry';const label=document.createElement('span');label.textContent=`${file.relative_path} · ${file.size_bytes} байт`;const button=document.createElement('button');button.textContent='Предпросмотр';button.style.marginLeft='8px';button.addEventListener('click',()=>previewLocalFile(rootId,file.relative_path));row.append(label,button);$('local-files-list').appendChild(row);}}catch(e){$('local-files-status').textContent=`Сканирование не выполнено: ${e.message}`;}}
 $('local-file-confirm').addEventListener('change',()=>$('save-local-file-candidates').disabled=!(pendingLocalFilePreview&&$('local-file-confirm').checked));
 $('save-local-file-candidates').addEventListener('click',async()=>{if(!pendingLocalFilePreview||!$('local-file-confirm').checked)return;if(!confirm(`Сохранить очищенный текст из «${pendingLocalFilePreview.root_label}/${pendingLocalFilePreview.relative_path}» как ${pendingLocalFilePreview.chunk_count} кандидатных частей? Исходный файл не изменится и не удалится.`))return;const previewId=pendingLocalFilePreview.preview_id;$('save-local-file-candidates').disabled=true;try{const saved=await readJson(await fetch('/v1/local-files/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({preview_id:previewId,confirm:true})}));pendingLocalFilePreview=null;$('local-file-confirm').checked=false;$('local-file-confirm').disabled=true;$('local-file-save-status').textContent=`Сохранено ${saved.candidate_entries_created} кандидатных частей из «${saved.root_label}». Ни одна не подтверждена автоматически; содержимое не включено в переносимый экспорт (права хранения не определены).`;await Promise.all([loadKnowledge(),loadJournal(),loadStatus()]);}catch(e){pendingLocalFilePreview=null;$('local-file-confirm').checked=false;$('local-file-confirm').disabled=true;$('local-file-save-status').textContent=`Импорт не выполнен: ${e.message}. Создайте предпросмотр заново.`;}finally{$('save-local-file-candidates').disabled=true;}});
-Promise.all([loadStatus(),loadTasks(),loadWorkItems(),loadModelSettings(),loadProfile(),loadMemory(),loadKnowledge(),loadJournal(),loadLocalFileRoots(),restoreActiveChat()]).catch((e)=>console.error(e));setInterval(()=>{loadStatus();loadTasks();},5000);
+Promise.all([loadStatus(),loadTasks(),loadModelSettings(),loadProfile(),loadMemory(),loadKnowledge(),loadJournal(),loadLocalFileRoots(),restoreActiveChat()]).catch((e)=>console.error(e));setInterval(()=>{loadStatus();loadTasks();},5000);
 </script>
 <script>
 (() => {
@@ -815,6 +818,7 @@ async function loadWorkItems(){
   }catch(error){setWorkStatus(`Не удалось загрузить реестр: ${error.message}`);}
 }
 $('work-items-refresh').addEventListener('click',loadWorkItems);
+loadWorkItems().catch((e)=>console.error(e));
 $('work-cycle-toggle').addEventListener('click',async()=>{const cycle=await workRequest('/v1/work-cycle');await runWorkAction(()=>workRequest('/v1/work-cycle',workJsonOptions('PUT',{enabled:!cycle.enabled})),(r)=>r.enabled?'Цикл включён.':'Цикл выключен.');});
 $('work-cycle-tick').addEventListener('click',()=>runWorkAction(()=>workRequest('/v1/work-cycle/tick?max_steps=1',workJsonOptions('POST')),(r)=>`Тик: выполнено ${r.executed}, задержано ${r.held}.`));
 $('work-cycle-kill').addEventListener('click',()=>{if(!confirm('Выключить цикл и приостановить активные задачи?'))return;runWorkAction(()=>workRequest('/v1/work-cycle/kill-switch',workJsonOptions('POST')),(r)=>`Аварийная остановка: приостановлено задач ${r.paused_items}.`);});
