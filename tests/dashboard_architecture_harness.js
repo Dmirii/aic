@@ -117,7 +117,7 @@ async function main() {
     generated_at: '2026-12-21T10:00:00+00:00',
     model: { provider: 'ollama-local', status: 'ready' },
     remote_channels: {
-      telegram: { configured: true, running: true, transport: 'bot_api_long_polling' },
+      telegram: { configured: true, running: true, transport: 'bot_api_long_polling', last_result: 'connected' },
       mailru: { configured: true, running: false, transport: 'imap_ssl_smtp_ssl' },
     },
     integrations: {
@@ -138,7 +138,7 @@ async function main() {
   assert.strictEqual(live['SearXNG · веб-поиск'].state, 'РАБОТАЕТ');
   assert.strictEqual(live.Telegram.state, 'РАБОТАЕТ');
   assert.strictEqual(live['Mail.ru'].state, 'НАСТРОЕН');
-  assert.strictEqual(live['Яндекс Почта'].state, 'ПРОВЕРКА');
+  assert.strictEqual(live['Яндекс Почта'].state, 'РАБОТАЕТ');
   assert.strictEqual(live['Яндекс Диск'].state, 'ПО ЗАПРОСУ');
   assert(live['Ollama · модель'].detail.includes('llama3.2:latest'));
   assert.strictEqual(models.children.length, 3);
@@ -152,6 +152,28 @@ async function main() {
   assert.strictEqual(states.telegram.textContent, 'РАБОТАЕТ');
   assert.strictEqual(states.mailru.textContent, 'НАСТРОЕН');
   assert.strictEqual(lamps.mailru.className, 'architecture-lamp warn');
+
+  // 2b. A running adapter is not a connection: the state follows the last check result.
+  render({
+    generated_at: '2026-12-21T10:02:00+00:00',
+    model: { provider: 'ollama-local', status: 'ready' },
+    remote_channels: {
+      telegram: { configured: true, running: true, last_result: 'temporarily_unavailable' },
+      mailru: { configured: true, running: true, last_result: 'auth_failed' },
+    },
+    integrations: {
+      search: { enabled: false },
+      yandex: { mail: { configured: true, running: true, last_result: 'checked' }, disk: { configured: false } },
+    },
+  }, {
+    current_model: 'llama3.2:latest',
+    catalog_status: 'ready',
+    available_models: ['llama3.2:latest'],
+  });
+  const degraded = rowsByTitle();
+  assert.strictEqual(degraded.Telegram.state, 'НЕТ СВЯЗИ');
+  assert.strictEqual(degraded['Mail.ru'].state, 'ОШИБКА');
+  assert.strictEqual(degraded['Яндекс Почта'].state, 'РАБОТАЕТ');
 
   // 3. Disabled and unavailable services never receive a success-looking state.
   render({

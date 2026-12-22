@@ -393,8 +393,12 @@ const architectureDetailLabels={
 function architectureDetailLabel(category,value){return architectureDetailLabels[category]&&architectureDetailLabels[category][value]||value;}
 function architectureRemote(value){
   if(!value||value.configured!==true)return['ВЫКЛЮЧЕН','не настроен','off'];
-  if(value.running===true)return['РАБОТАЕТ','адаптер запущен','ok'];
-  return['НАСТРОЕН','настроен, адаптер не запущен','warn'];
+  if(value.running!==true)return['НАСТРОЕН','настроен, адаптер не запущен','warn'];
+  const result=value.last_result;
+  if(result==='connected'||result==='checked')return['РАБОТАЕТ','на связи','ok'];
+  if(result==='temporarily_unavailable')return['НЕТ СВЯЗИ','временно недоступен','warn'];
+  if(!result||result==='idle')return['ЗАПУСК','первая проверка связи не завершена','warn'];
+  return['ОШИБКА','последняя проверка не прошла','warn'];
 }
 function updateArchitectureLamps(s,m){
   if(typeof document.querySelector!=='function')return;
@@ -460,9 +464,8 @@ function renderArchitecture(){
       const value=remote[key]||{};const state=architectureRemote(value);
       architectureAddRow(box,label,state[0],`${state[1]}${value.transport?` · ${architectureDetailLabel('transport',value.transport)}`:''}`,state[2]);
     }
-    const ym=yandex.mail||{};let ymState='ВЫКЛЮЧЕН';let ymDetail='не настроен';let ymTone='off';
-    if(ym.configured===true){ymState=ym.running===true?'ПРОВЕРКА':'НАСТРОЕН';ymDetail=ym.running===true?'фоновая проверка чтения запущена':'содержимое только по явной команде';ymTone=ym.running===true?'ok':'warn';}
-    architectureAddRow(box,'Яндекс Почта',ymState,`${ymDetail}${ym.last_result?` · ${architectureDetailLabel('channelResult',ym.last_result)}`:''}`,ymTone);
+    const ym=yandex.mail||{};const [ymState,ymDetail,ymTone]=architectureRemote(ym);
+    architectureAddRow(box,'Яндекс Почта',ymState,`${ymDetail}${ym.last_result?` · ${architectureDetailLabel('channelResult',ym.last_result)}`:''} · содержимое только по явной команде`,ymTone);
     const yd=yandex.disk||{};const diskConfigured=yd.configured===true;
     architectureAddRow(box,'Яндекс Диск',diskConfigured?'ПО ЗАПРОСУ':'ВЫКЛЮЧЕН',diskConfigured?'WebDAV · только чтение, без автоматического опроса':'не настроен',diskConfigured?'ok':'off');
   }
