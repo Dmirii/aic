@@ -9,6 +9,7 @@ the owner's profile.
 
 import asyncio
 from dataclasses import replace
+from contextlib import closing
 import sqlite3
 import tempfile
 import unittest
@@ -100,7 +101,7 @@ class WorkEndToEndTests(unittest.TestCase):
             self.assertIn("Исправить главу 1", str(self.model.calls[0]))
 
             # The journal records kinds and titles only, never draft text.
-            with sqlite3.connect(self.settings.database_path) as connection:
+            with closing(sqlite3.connect(self.settings.database_path)) as connection:
                 journal = " ".join(row[0] + " " + row[1] for row in connection.execute("SELECT event_type, summary FROM journal_entries"))
             self.assertIn("work_step_done", journal)
             self.assertNotIn("Черновик без личных данных", journal)
