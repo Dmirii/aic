@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from email import policy
 from email.parser import BytesParser
 import imaplib
@@ -115,7 +116,7 @@ class YandexConnectorError(RuntimeError):
 
 
 class YandexMailReader:
-    """On-demand IMAP reader. It never polls, sends, marks Seen, or fetches attachments."""
+    """Bounded IMAP reader. Search is on-demand; connection preflight is separate."""
 
     def __init__(
         self,
@@ -565,7 +566,7 @@ class YandexDiskReader:
 
 
 class YandexDataAccess:
-    """Explicit local-chat capability; there is no startup polling or remote-channel exposure."""
+    """Local email/data access with background connection preflight and no remote-channel exposure."""
 
     def __init__(
         self,
@@ -573,6 +574,8 @@ class YandexDataAccess:
         *,
         mail_reader: YandexMailReader | None = None,
         disk_reader: YandexDiskReader | None = None,
+        mail_poll_interval_seconds: float = 60.0,
+        mail_poll_backoff_seconds: float = 10.0,
     ) -> None:
         self.mail_reader = mail_reader
         self.disk_reader = disk_reader
@@ -588,6 +591,11 @@ class YandexDataAccess:
                 settings.yandex_disk_app_password or "",
             )
         self._last_result = {"mail": "idle", "disk": "idle"}
+        self._mail_poll_interval = max(10.0, min(float(mail_poll_interval_seconds), 3600.0))
+        self._mail_backoff = max(1.0, min(float(mail_poll_backoff_seconds), 300.0))
+        self._mail_running = False
+        self._mail_stop_event: asyncio.Event | None = None
+        self._mail_task: asyncio.Task[None] | None = None
 
     def __repr__(self) -> str:
         return (
@@ -611,7 +619,8 @@ class YandexDataAccess:
                 "enabled": self.mail_enabled,
                 "transport": "imap_ssl_read_only",
                 "last_result": self._last_result["mail"],
-                "automatic_polling": False,
+                "running": self._mail_running,
+                "automatic_polling": self.mail_enabled,
                 "smtp": False,
                 "attachments": False,
             },
@@ -625,6 +634,62 @@ class YandexDataAccess:
                 "yandex_360_plan_required": True,
             },
         }
+
+    async def start(self) -> None:
+        """Start the shared background connection-preflight lifecycle for email."""
+        if self._mail_task is not None or self.mail_reader is None:
+            return
+        self._mail_stop_event = asyncio.Event()
+        self._mail_running = True
+        self._mail_task = asyncio.create_task(
+            self._run_mail_polling(self._mail_stop_event),
+            name="aic-yandex-mail-poller",
+        )
+
+    async def stop(self) -> None:
+        if self._mail_stop_event is not None:
+            self._mail_stop_event.set()
+        task = self._mail_task
+        if task is not None:
+            await asyncio.gather(task, return_exceptions=True)
+        self._mail_task = None
+        self._mail_stop_event = None
+        self._mail_running = False
+
+    async def _run_mail_polling(self, stop_event: asyncio.Event) -> None:
+        backoff = self._mail_backoff
+        try:
+            while not stop_event.is_set():
+                try:
+                    await asyncio.to_thread(self.poll_mail_once)
+                    backoff = self._mail_backoff
+                    wait_seconds = self._mail_poll_interval
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    wait_seconds = backoff
+                    backoff = min(300.0, backoff * 2.0)
+                await self._wait_or_stop(stop_event, wait_seconds)
+        finally:
+            self._mail_running = False
+
+    @staticmethod
+    async def _wait_or_stop(stop_event: asyncio.Event, seconds: float) -> None:
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=seconds)
+        except TimeoutError:
+            pass
+
+    def poll_mail_once(self) -> None:
+        """Check IMAP login and INBOX metadata without fetching message bodies."""
+        if self.mail_reader is None:
+            raise YandexConnectorError("mail_not_configured")
+        try:
+            self.mail_reader.preflight()
+        except Exception:
+            self._last_result["mail"] = "temporarily_unavailable"
+            raise
+        self._last_result["mail"] = "checked"
 
     def search_mail(self, query: str | None = None) -> list[dict[str, str]]:
         if self.mail_reader is None:
@@ -689,9 +754,17 @@ class YandexDataAccess:
         self._last_result["disk"] = "checked"
         return result
 
+    async def aclose(self) -> None:
+        await self.stop()
+        self.close()
+
     def close(self) -> None:
-        # Connections and HTTP clients are scoped to one explicit operation.
-        return None
+        # Connections and HTTP clients are scoped to one operation; stop the poller first.
+        if self._mail_task is not None:
+            self._mail_task.cancel()
+        self._mail_task = None
+        self._mail_stop_event = None
+        self._mail_running = False
 
 
 def _validate_secret(value: str, *, name: str) -> str:

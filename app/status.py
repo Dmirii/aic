@@ -118,7 +118,7 @@ def public_status(snapshot: dict[str, Any]) -> dict[str, Any]:
         "telegram": _remote_channel_state(remote_channels.get("telegram")),
         "mailru": _remote_channel_state(remote_channels.get("mailru")),
         "web_search": web_search,
-        "yandex_mail": _on_demand_connector_state(yandex.get("mail")),
+        "yandex_mail": _remote_channel_state(yandex.get("mail")),
         "yandex_disk": _on_demand_connector_state(yandex.get("disk")),
     }
     # A defensive, closed set: a future adapter state cannot leak arbitrary text.

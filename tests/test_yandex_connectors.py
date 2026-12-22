@@ -246,6 +246,68 @@ class YandexMailReaderTests(unittest.TestCase):
             reader.search_recent_text(None, limit=6)
 
 
+class YandexEmailLifecycleTests(unittest.TestCase):
+    class FakeReader:
+        def __init__(self, error: Exception | None = None) -> None:
+            self.error = error
+            self.preflight_calls = 0
+
+        def preflight(self) -> None:
+            self.preflight_calls += 1
+            if self.error is not None:
+                raise self.error
+
+    def _access(self, reader) -> YandexDataAccess:
+        with patch.dict(os.environ, {}, clear=True):
+            settings = Settings.from_env()
+        return YandexDataAccess(settings, mail_reader=reader)
+
+    def test_preflight_is_read_only_and_does_not_fetch_message_bodies(self) -> None:
+        fake = FakeYandexIMAP({})
+        reader = YandexMailReader("owner@yandex.example", MAIL_PASSWORD, imap_factory=lambda: fake)
+
+        reader.preflight()
+
+        self.assertEqual(fake.readonly_values, [True])
+        self.assertTrue(fake.logged_out)
+        self.assertTrue(fake.commands)
+        self.assertFalse(any(operation == "FETCH" for operation, _args in fake.commands))
+
+    def test_poll_once_updates_common_email_status(self) -> None:
+        reader = self.FakeReader()
+        access = self._access(reader)
+
+        access.poll_mail_once()
+        snapshot = access.snapshot()["mail"]
+        self.assertEqual(snapshot["last_result"], "checked")
+        self.assertTrue(snapshot["automatic_polling"])
+        self.assertFalse(snapshot["running"])
+
+        reader.error = RuntimeError("connection failed")
+        with self.assertRaises(RuntimeError):
+            access.poll_mail_once()
+        self.assertEqual(access.snapshot()["mail"]["last_result"], "temporarily_unavailable")
+
+    def test_background_poller_starts_and_stops(self) -> None:
+        import asyncio
+
+        reader = self.FakeReader()
+        access = self._access(reader)
+
+        async def scenario() -> None:
+            await access.start()
+            for _ in range(100):
+                if reader.preflight_calls and access.snapshot()["mail"]["last_result"] == "checked":
+                    break
+                await asyncio.sleep(0.01)
+            self.assertGreater(reader.preflight_calls, 0)
+            self.assertTrue(access.snapshot()["mail"]["running"])
+            await access.stop()
+            self.assertFalse(access.snapshot()["mail"]["running"])
+
+        asyncio.run(scenario())
+
+
 class YandexDiskReaderTests(unittest.TestCase):
     def setUp(self) -> None:
         self.requests: list[httpx.Request] = []
@@ -349,6 +411,9 @@ class YandexApiTests(unittest.TestCase):
             pass
 
     class FakeMail:
+        def preflight(self):
+            self.preflight_calls = getattr(self, "preflight_calls", 0) + 1
+
         def search_recent_text(self, query, *, limit):
             self.last_query = query
             self.last_limit = limit
@@ -385,6 +450,8 @@ class YandexApiTests(unittest.TestCase):
                     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as client:
                         initial = (await client.get("/v1/status")).json()
                         self.assertTrue(initial["integrations"]["yandex"]["mail"]["configured"])
+                        self.assertTrue(initial["integrations"]["yandex"]["mail"]["running"])
+                        self.assertTrue(initial["integrations"]["yandex"]["mail"]["automatic_polling"])
                         self.assertTrue(initial["integrations"]["yandex"]["disk"]["configured"])
                         self.assertNotIn(MAIL_PASSWORD, json.dumps(initial))
                         self.assertNotIn(DISK_PASSWORD, json.dumps(initial))
@@ -409,6 +476,11 @@ class YandexApiTests(unittest.TestCase):
 
                         capabilities = (await client.get("/v1/capabilities")).json()
                         self.assertTrue(capabilities["yandex_data"]["mail"]["configured"])
+                        self.assertFalse(capabilities["yandex_data"]["mail"]["on_demand_only"])
+                        self.assertTrue(capabilities["yandex_data"]["mail"]["content_on_demand_only"])
+                        self.assertTrue(capabilities["yandex_data"]["mail"]["connection_polling"])
+                        self.assertTrue(capabilities["yandex_data"]["automatic_polling"])
+                        self.assertFalse(capabilities["yandex_data"]["disk_automatic_polling"])
                         self.assertFalse(capabilities["yandex_data"]["mail"]["mailbox_mutations"])
                         self.assertTrue(capabilities["yandex_data"]["disk"]["explicit_download"])
                         self.assertFalse(capabilities["yandex_data"]["disk"]["upload_rename_delete_publish"])
