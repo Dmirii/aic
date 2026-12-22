@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import unicodedata
 from typing import Any
 
@@ -11,7 +12,7 @@ from .channels import Channel
 from .database import SQLiteStore
 from .remote_common import RemoteConversationProcessor, clip_text, pseudonymous_key
 from .settings import Settings
-from .tts import MAX_OPUS_BYTES, SpeechSynthesisUnavailable, SpeechSynthesizer
+from .tts import SpeechSynthesisUnavailable, SpeechSynthesizer, is_bounded_ogg_opus
 
 
 _TEXT_MESSAGE_FIELDS = frozenset(
@@ -81,10 +82,42 @@ class TelegramBotAdapter:
         )
         self._running = False
         self._last_result = "idle"
+        self._voice_diagnostic: dict[str, str | int] = (
+            {"stage": "not_attempted", "code": "no_voice_attempt", "outcome": "not_attempted"}
+            if self._speech_synthesizer is not None
+            else {"stage": "disabled", "code": "voice_disabled", "outcome": "disabled"}
+        )
 
     @property
     def name(self) -> str:
         return "telegram"
+
+    def _set_voice_diagnostic(
+        self,
+        *,
+        stage: str | None = None,
+        code: str | None = None,
+        outcome: str | None = None,
+        exit_code: int | None = None,
+    ) -> None:
+        """Record closed-schema, content-free diagnostics; never retain raw errors."""
+        for key, value, fallback in (
+            ("stage", stage, "synthesis"),
+            ("code", code, "speech_unavailable"),
+            ("outcome", outcome, "in_progress"),
+        ):
+            if value is not None:
+                self._voice_diagnostic[key] = (
+                    value
+                    if isinstance(value, str) and re.fullmatch(r"[a-z0-9_]{1,80}", value)
+                    else fallback
+                )
+        if (
+            isinstance(exit_code, int)
+            and not isinstance(exit_code, bool)
+            and -(2**31) <= exit_code <= 0xFFFFFFFF
+        ):
+            self._voice_diagnostic["exit_code"] = exit_code
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -93,12 +126,14 @@ class TelegramBotAdapter:
             "transport": "long_polling",
             "text_only": self._speech_synthesizer is None,
             "voice_replies_enabled": self._speech_synthesizer is not None,
-                "voice_engine": (
-                    getattr(self._speech_synthesizer, "engine_name", "local_voice")
-                    if self._speech_synthesizer is not None
-                    else "disabled"
-                ),
+            "voice_engine": (
+                getattr(self._speech_synthesizer, "engine_name", "local_voice")
+                if self._speech_synthesizer is not None
+                else "disabled"
+            ),
             "last_result": self._last_result,
+            # This survives later successful getUpdates calls, unlike last_result.
+            "voice_diagnostic": dict(self._voice_diagnostic),
         }
 
     async def run(self, stop_event: asyncio.Event) -> None:
@@ -219,35 +254,99 @@ class TelegramBotAdapter:
         if self._speech_synthesizer is None:
             await self._send_text(chat_id, safe_reply)
         else:
+            self._voice_diagnostic = {
+                "stage": "synthesis",
+                "code": "synthesis_started",
+                "outcome": "in_progress",
+            }
+            synthesis_failed = False
             try:
                 voice = await asyncio.to_thread(self._speech_synthesizer.synthesize, safe_reply)
-            except SpeechSynthesisUnavailable:
+            except SpeechSynthesisUnavailable as exc:
                 voice = None
+                synthesis_failed = True
                 self._last_result = "voice_unavailable_text_fallback"
-            if (
-                not isinstance(voice, bytes)
-                or len(voice) < 64
-                or len(voice) > MAX_OPUS_BYTES
-                or not voice.startswith(b"OggS")
-                or b"OpusHead" not in voice[:256]
-            ):
+                self._set_voice_diagnostic(
+                    stage=exc.stage,
+                    code=exc.code,
+                    outcome="text_fallback_pending",
+                    exit_code=exc.exit_code,
+                )
+            except Exception:
+                self._set_voice_diagnostic(
+                    stage="synthesis",
+                    code="synthesis_error",
+                    outcome="synthesis_uncertain",
+                )
+                raise
+            if synthesis_failed:
+                await self._send_text(chat_id, safe_reply)
+                self._set_voice_diagnostic(outcome="text_fallback_sent")
+            elif not is_bounded_ogg_opus(voice):
                 self._last_result = "voice_unavailable_text_fallback"
+                self._set_voice_diagnostic(
+                    stage="audio_validation",
+                    code="invalid_ogg_opus",
+                    outcome="text_fallback_pending",
+                )
                 await self._send_text(chat_id, safe_reply)
-            elif not await self._send_voice(chat_id, safe_reply, voice):
-                self._last_result = "voice_rejected_text_fallback"
-                await self._send_text(chat_id, safe_reply)
+                self._set_voice_diagnostic(outcome="text_fallback_sent")
+            else:
+                self._voice_diagnostic = {
+                    "stage": "telegram_send_voice",
+                    "code": "send_voice_started",
+                    "outcome": "in_progress",
+                }
+                try:
+                    accepted = await self._send_voice(chat_id, safe_reply, voice)
+                except Exception:
+                    if (
+                        self._voice_diagnostic["stage"] != "telegram_send_voice"
+                        or self._voice_diagnostic["code"] == "send_voice_started"
+                    ):
+                        self._set_voice_diagnostic(
+                            stage="telegram_send_voice",
+                            code="send_voice_error",
+                        )
+                    self._set_voice_diagnostic(outcome="upload_uncertain")
+                    raise
+                if not accepted:
+                    self._last_result = "voice_rejected_text_fallback"
+                    self._set_voice_diagnostic(outcome="text_fallback_pending")
+                    await self._send_text(chat_id, safe_reply)
+                    self._set_voice_diagnostic(outcome="text_fallback_sent")
+                else:
+                    self._set_voice_diagnostic(code="voice_sent", outcome="voice_sent")
+                    self._voice_diagnostic.pop("exit_code", None)
         await asyncio.to_thread(self._store.mark_remote_inbound_sent, "telegram", str(update_id))
         return True
 
     async def _send_voice(self, chat_id: int, text: str, voice: bytes) -> bool:
-        response = await self._http.post(
-            f"https://api.telegram.org/bot{self._token}/sendVoice",
-            data={"chat_id": str(chat_id), "caption": _clip_telegram_caption(text, 1024)},
-            files={"voice": ("aic-reply.ogg", voice, "audio/ogg")},
-        )
+        try:
+            response = await self._http.post(
+                f"https://api.telegram.org/bot{self._token}/sendVoice",
+                data={"chat_id": str(chat_id), "caption": _clip_telegram_caption(text, 1024)},
+                files={"voice": ("aic-reply.ogg", voice, "audio/ogg")},
+            )
+        except httpx.TimeoutException:
+            self._set_voice_diagnostic(
+                stage="telegram_send_voice",
+                code="send_voice_timeout",
+            )
+            raise
+        except httpx.TransportError:
+            self._set_voice_diagnostic(
+                stage="telegram_send_voice",
+                code="send_voice_network_error",
+            )
+            raise
         try:
             payload = response.json()
         except ValueError:
+            self._set_voice_diagnostic(
+                stage="telegram_send_voice",
+                code="send_voice_invalid_response",
+            )
             response.raise_for_status()
             raise ValueError("Telegram returned an invalid voice response.") from None
         if isinstance(payload, dict) and payload.get("ok") is True and response.status_code < 400:
@@ -259,7 +358,21 @@ class TelegramBotAdapter:
             and any(word in description.lower() for word in ("voice", "opus", "ogg", "audio"))
         )
         if error_code in {400, 403} and voice_related_error:
+            self._set_voice_diagnostic(
+                stage="telegram_send_voice",
+                code="voice_rejected",
+            )
             return False
+        if response.status_code >= 400:
+            self._set_voice_diagnostic(
+                stage="telegram_send_voice",
+                code="send_voice_http_error",
+            )
+        else:
+            self._set_voice_diagnostic(
+                stage="telegram_send_voice",
+                code="send_voice_unexpected_response",
+            )
         response.raise_for_status()
         raise ValueError("Telegram did not accept the voice reply.")
 

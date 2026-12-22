@@ -70,6 +70,11 @@ class RemoteChannelService:
                     "text_only": True,
                     "voice_replies_enabled": False,
                     "voice_engine": "disabled",
+                    "voice_diagnostic": {
+                        "stage": "disabled",
+                        "code": "voice_disabled",
+                        "outcome": "disabled",
+                    },
                 },
             )
         return snapshots

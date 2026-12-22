@@ -1,6 +1,7 @@
 param(
     [switch]$DiagnoseMailru,
-    [switch]$DiagnoseYandex
+    [switch]$DiagnoseYandex,
+    [switch]$DiagnoseVoice
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,6 +61,12 @@ if ($DiagnoseMailru) {
 if ($DiagnoseYandex) {
     Write-Host 'Running read-only Yandex diagnostics (IMAP login and WebDAV PROPFIND); no bodies, no writes, no secrets are shown.'
     & $python -m app.yandex_diagnostic
+    exit $LASTEXITCODE
+}
+
+if ($DiagnoseVoice) {
+    Write-Host 'Running local voice preflight only; no second AIC server and no Telegram request.'
+    & $python -m app.voice_diagnostic
     exit $LASTEXITCODE
 }
 

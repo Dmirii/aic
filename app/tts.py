@@ -35,7 +35,45 @@ _SAFE_ENVIRONMENT_KEYS = frozenset(
 
 
 class SpeechSynthesisUnavailable(RuntimeError):
-    """The configured local speech path cannot safely produce a voice note."""
+    """A sanitized local speech failure with a machine-readable diagnostic stage."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        stage: str = "synthesis",
+        code: str = "speech_unavailable",
+        exit_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.stage = stage
+        self.code = code
+        self.exit_code = exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None
+
+
+def is_bounded_ogg_opus(audio: object) -> bool:
+    """Check only the bounded container/header contract required by Telegram."""
+    return (
+        isinstance(audio, bytes)
+        and len(audio) >= 64
+        and len(audio) <= MAX_OPUS_BYTES
+        and audio.startswith(b"OggS")
+        and b"OpusHead" in audio[:256]
+    )
+
+
+_WINDOWS_NTSTATUS_STACK_BUFFER_OVERRUN = 0xC0000409
+
+
+def _piper_failure_code(returncode: int) -> str:
+    """Classify known native crashes without retaining process output."""
+    # Windows Python versions may report the same NTSTATUS as signed or unsigned.
+    if returncode in {
+        _WINDOWS_NTSTATUS_STACK_BUFFER_OVERRUN,
+        _WINDOWS_NTSTATUS_STACK_BUFFER_OVERRUN - 0x100000000,
+    }:
+        return "piper_native_crash"
+    return "piper_failed"
 
 
 def _encode_wave_to_opus(
@@ -48,7 +86,11 @@ def _encode_wave_to_opus(
     """Encode a local WAV file to a bounded OGG/Opus voice note with local FFmpeg."""
     ffmpeg = shutil.which("ffmpeg.exe") or shutil.which("ffmpeg")
     if not ffmpeg:
-        raise SpeechSynthesisUnavailable("FFmpeg is required for Telegram voice replies.")
+        raise SpeechSynthesisUnavailable(
+            "FFmpeg is required for Telegram voice replies.",
+            stage="ffmpeg",
+            code="ffmpeg_not_found",
+        )
     opus_path = folder / "reply.ogg"
     try:
         converted = subprocess.run(
@@ -84,21 +126,46 @@ def _encode_wave_to_opus(
             check=False,
             env=environment,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise SpeechSynthesisUnavailable("Local audio encoding failed.") from exc
-    if converted.returncode != 0 or not opus_path.is_file():
-        raise SpeechSynthesisUnavailable("FFmpeg could not encode the local speech as OGG/Opus.")
+    except subprocess.TimeoutExpired as exc:
+        raise SpeechSynthesisUnavailable(
+            "Local audio encoding timed out.",
+            stage="ffmpeg",
+            code="ffmpeg_timeout",
+        ) from exc
+    except OSError as exc:
+        raise SpeechSynthesisUnavailable(
+            "Local audio encoding failed to start.",
+            stage="ffmpeg",
+            code="ffmpeg_launch_failed",
+        ) from exc
+    if converted.returncode != 0:
+        raise SpeechSynthesisUnavailable(
+            "FFmpeg could not encode the local speech as OGG/Opus.",
+            stage="ffmpeg",
+            code="ffmpeg_failed",
+            exit_code=converted.returncode,
+        )
+    if not opus_path.is_file():
+        raise SpeechSynthesisUnavailable(
+            "FFmpeg did not create the encoded voice note.",
+            stage="ffmpeg",
+            code="encoded_file_missing",
+            exit_code=converted.returncode,
+        )
     try:
         audio = opus_path.read_bytes()
     except OSError as exc:
-        raise SpeechSynthesisUnavailable("The encoded voice note could not be read.") from exc
-    if (
-        len(audio) < 64
-        or len(audio) > MAX_OPUS_BYTES
-        or not audio.startswith(b"OggS")
-        or b"OpusHead" not in audio[:256]
-    ):
-        raise SpeechSynthesisUnavailable("The local encoder did not return a bounded OGG/Opus voice note.")
+        raise SpeechSynthesisUnavailable(
+            "The encoded voice note could not be read.",
+            stage="ffmpeg",
+            code="encoded_file_read_failed",
+        ) from exc
+    if not is_bounded_ogg_opus(audio):
+        raise SpeechSynthesisUnavailable(
+            "The local encoder did not return a bounded OGG/Opus voice note.",
+            stage="audio_validation",
+            code="ogg_opus_invalid",
+        )
     return audio
 
 
@@ -152,14 +219,32 @@ catch {
 
     def synthesize(self, text: str) -> bytes:
         if os.name != "nt":
-            raise SpeechSynthesisUnavailable("Windows system speech is not available on this host.")
+            raise SpeechSynthesisUnavailable(
+                "Windows system speech is not available on this host.",
+                stage="system_speech",
+                code="windows_speech_unavailable",
+            )
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_SPEECH_CHARS:
-            raise SpeechSynthesisUnavailable("Text is empty or exceeds the local voice limit.")
+            raise SpeechSynthesisUnavailable(
+                "Text is empty or exceeds the local voice limit.",
+                stage="input",
+                code="text_invalid",
+            )
 
         powershell = shutil.which("powershell.exe") or shutil.which("powershell")
         ffmpeg = shutil.which("ffmpeg.exe") or shutil.which("ffmpeg")
-        if not powershell or not ffmpeg:
-            raise SpeechSynthesisUnavailable("Windows PowerShell and FFmpeg are required for Telegram voice replies.")
+        if not powershell:
+            raise SpeechSynthesisUnavailable(
+                "Windows PowerShell is required for Telegram voice replies.",
+                stage="system_speech",
+                code="powershell_not_found",
+            )
+        if not ffmpeg:
+            raise SpeechSynthesisUnavailable(
+                "FFmpeg is required for Telegram voice replies.",
+                stage="ffmpeg",
+                code="ffmpeg_not_found",
+            )
 
         with tempfile.TemporaryDirectory(prefix="aic-voice-") as temporary_directory:
             folder = Path(temporary_directory)
@@ -177,16 +262,46 @@ catch {
                     check=False,
                     env=environment,
                 )
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                raise SpeechSynthesisUnavailable("Windows local speech generation failed.") from exc
-            if result.returncode != 0 or not wave_path.is_file():
-                raise SpeechSynthesisUnavailable("No usable local Russian system voice is installed.")
+            except subprocess.TimeoutExpired as exc:
+                raise SpeechSynthesisUnavailable(
+                    "Windows local speech generation timed out.",
+                    stage="system_speech",
+                    code="system_speech_timeout",
+                ) from exc
+            except OSError as exc:
+                raise SpeechSynthesisUnavailable(
+                    "Windows local speech generation failed to start.",
+                    stage="system_speech",
+                    code="system_speech_launch_failed",
+                ) from exc
+            if result.returncode != 0:
+                raise SpeechSynthesisUnavailable(
+                    "No usable local Russian system voice is installed.",
+                    stage="system_speech",
+                    code="system_speech_failed",
+                    exit_code=result.returncode,
+                )
+            if not wave_path.is_file():
+                raise SpeechSynthesisUnavailable(
+                    "Windows local speech did not create audio.",
+                    stage="system_speech",
+                    code="system_speech_no_wave",
+                    exit_code=result.returncode,
+                )
             try:
                 wave_size = wave_path.stat().st_size
             except OSError as exc:
-                raise SpeechSynthesisUnavailable("The local speech engine did not produce audio.") from exc
+                raise SpeechSynthesisUnavailable(
+                    "The local speech engine did not produce readable audio.",
+                    stage="wave_validation",
+                    code="wave_read_failed",
+                ) from exc
             if wave_size <= 44 or wave_size > MAX_WAVE_BYTES:
-                raise SpeechSynthesisUnavailable("The generated local audio is outside the safe size limits.")
+                raise SpeechSynthesisUnavailable(
+                    "The generated local audio is outside the safe size limits.",
+                    stage="wave_validation",
+                    code="wave_invalid",
+                )
 
             return _encode_wave_to_opus(
                 wave_path=wave_path,
@@ -200,8 +315,8 @@ class PiperVoiceSynthesizer:
     """Synthesize with a local Piper neural voice (CPU) and local FFmpeg.
 
     Piper is an offline neural TTS: the binary runs with a local ``.onnx``
-    voice model, reads the text from stdin and writes a WAV file. The WAV is
-    encoded to the same bounded OGG/Opus format as the SAPI path.
+    voice model, reads the text from stdin and writes a WAV file. The WAV file
+    is encoded to the same bounded OGG/Opus format as the SAPI path.
     """
 
     engine_name = "piper_voice"
@@ -223,14 +338,32 @@ class PiperVoiceSynthesizer:
 
     def synthesize(self, text: str) -> bytes:
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_SPEECH_CHARS:
-            raise SpeechSynthesisUnavailable("Text is empty or exceeds the local voice limit.")
+            raise SpeechSynthesisUnavailable(
+                "Text is empty or exceeds the local voice limit.",
+                stage="input",
+                code="text_invalid",
+            )
         piper = shutil.which(self.binary)
+        if not piper:
+            raise SpeechSynthesisUnavailable(
+                "Local Piper is required for Telegram voice replies.",
+                stage="piper",
+                code="piper_not_found",
+            )
         ffmpeg = shutil.which("ffmpeg.exe") or shutil.which("ffmpeg")
-        if not piper or not ffmpeg:
-            raise SpeechSynthesisUnavailable("Local Piper and FFmpeg are required for Telegram voice replies.")
+        if not ffmpeg:
+            raise SpeechSynthesisUnavailable(
+                "FFmpeg is required for Telegram voice replies.",
+                stage="ffmpeg",
+                code="ffmpeg_not_found",
+            )
         voice_path = Path(self.voice)
         if not voice_path.is_file():
-            raise SpeechSynthesisUnavailable("The configured Piper voice model was not found.")
+            raise SpeechSynthesisUnavailable(
+                "The configured Piper voice model was not found.",
+                stage="voice_model",
+                code="voice_model_not_found",
+            )
         with tempfile.TemporaryDirectory(prefix="aic-voice-") as temporary_directory:
             folder = Path(temporary_directory)
             wave_path = folder / "reply.wav"
@@ -251,16 +384,46 @@ class PiperVoiceSynthesizer:
                     check=False,
                     env=environment,
                 )
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                raise SpeechSynthesisUnavailable("Local Piper speech generation failed.") from exc
-            if result.returncode != 0 or not wave_path.is_file():
-                raise SpeechSynthesisUnavailable("Piper did not produce audio; check the binary and voice model.")
+            except subprocess.TimeoutExpired as exc:
+                raise SpeechSynthesisUnavailable(
+                    "Local Piper speech generation timed out.",
+                    stage="piper",
+                    code="piper_timeout",
+                ) from exc
+            except OSError as exc:
+                raise SpeechSynthesisUnavailable(
+                    "Local Piper speech generation failed to start.",
+                    stage="piper",
+                    code="piper_launch_failed",
+                ) from exc
+            if result.returncode != 0:
+                raise SpeechSynthesisUnavailable(
+                    "Piper did not produce audio; check the binary and voice model.",
+                    stage="piper",
+                    code=_piper_failure_code(result.returncode),
+                    exit_code=result.returncode,
+                )
+            if not wave_path.is_file():
+                raise SpeechSynthesisUnavailable(
+                    "Piper did not create a WAV file.",
+                    stage="piper",
+                    code="piper_no_wave",
+                    exit_code=result.returncode,
+                )
             try:
                 wave_size = wave_path.stat().st_size
             except OSError as exc:
-                raise SpeechSynthesisUnavailable("The local speech engine did not produce audio.") from exc
+                raise SpeechSynthesisUnavailable(
+                    "The local speech engine did not produce readable audio.",
+                    stage="wave_validation",
+                    code="wave_read_failed",
+                ) from exc
             if wave_size <= 44 or wave_size > MAX_WAVE_BYTES:
-                raise SpeechSynthesisUnavailable("The generated local audio is outside the safe size limits.")
+                raise SpeechSynthesisUnavailable(
+                    "The generated local audio is outside the safe size limits.",
+                    stage="wave_validation",
+                    code="wave_invalid",
+                )
             return _encode_wave_to_opus(
                 wave_path=wave_path,
                 folder=folder,
