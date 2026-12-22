@@ -518,6 +518,24 @@ class CoreTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_dashboard_marks_associated_connector_blocks(self) -> None:
+        page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
+        markers = (
+            '<section id="connectors-panel" hidden data-connector-panel="connectors">',
+            '<section id="yandex-panel" data-connector-panel="yandex" hidden>',
+            '<a id="yandex-nav" href="#yandex-panel" data-panel-nav="yandex" hidden>',
+            'data-connector-block="yandex-mail" data-panel-ref="yandex" hidden',
+            'data-connector-block="yandex-disk" data-panel-ref="yandex" hidden',
+            'id="telegram-voice-status" data-connector-block="telegram" hidden',
+            "document.querySelectorAll('[data-connector], [data-connector-block]')",
+            'panelCounts[block.dataset.panelRef]',
+        )
+        for marker in markers:
+            with self.subTest(marker=marker):
+                self.assertIn(marker, page)
+        for connector in ("mailru", "telegram", "yandex-mail", "yandex-disk", "websearch"):
+            self.assertIn(f'data-connector="{connector}" data-panel-ref="connectors"', page)
+
     def test_status_dashboard_and_static_projection_exclude_private_content(self) -> None:
         api_store = SQLiteStore(self.settings.database_path.parent / "status.sqlite3")
         api_store.initialize()
