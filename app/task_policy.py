@@ -43,12 +43,12 @@ ACTION_RULES: dict[str, ActionRule] = {
     ),
     "web.search": ActionRule(TaskLevel.CONFIRMED_ACTION, summary="Local web search within quota"),
     "external.send_message": ActionRule(
-        TaskLevel.CONFIRMED_ACTION, per_action_approval=True, summary="Send a message to an external party"
+        TaskLevel.CONFIRMED_ACTION, summary="Send a message to an external party within approved scope"
     ),
     "external.publish": ActionRule(
-        TaskLevel.CONFIRMED_ACTION, per_action_approval=True, summary="Publish content publicly"
+        TaskLevel.CONFIRMED_ACTION, summary="Publish content within approved scope"
     ),
-    "spend.any": ActionRule(TaskLevel.CONFIRMED_ACTION, per_action_approval=True, summary="Any spending"),
+    "spend.any": ActionRule(TaskLevel.CONFIRMED_ACTION, summary="Spending within approved scope"),
     "automation.run_recurring": ActionRule(
         TaskLevel.BOUNDED_AUTOMATION, summary="Run an approved recurring process"
     ),

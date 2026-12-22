@@ -266,6 +266,31 @@ class TaskCreate(BaseModel):
     priority: int = Field(default=0, ge=-100, le=100)
 
 
+class WorkItemCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    origin: Literal["global", "aic", "user"]
+    title: str = Field(min_length=1, max_length=120)
+    goal: str = Field(min_length=1, max_length=1000)
+    requested_level: int = Field(ge=1, le=3)
+    step_budget: int = Field(default=10, ge=1, le=200)
+    priority: int = Field(default=0, ge=0, le=9)
+    parent_id: str | None = Field(default=None, max_length=64)
+
+
+class WorkStepCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=1, max_length=120)
+    action_kind: str = Field(min_length=1, max_length=64)
+
+
+class WorkApprovalDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    approve: bool
+
+
 class PortableImportPreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -972,6 +997,80 @@ def create_app(
             "storage_permission": "unknown",
             "trust": "untrusted_local_file",
         }
+
+    @app.get("/v1/work-items")
+    def list_work_items(
+        origin: Literal["global", "aic", "user"] | None = None,
+        status: Literal["draft", "awaiting_approval", "active", "paused", "completed", "cancelled"] | None = None,
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> list[dict[str, Any]]:
+        return store.list_work_items(origin=origin, status=status, limit=limit)
+
+    @app.post("/v1/work-items", status_code=201)
+    def create_work_item(body: WorkItemCreate) -> dict[str, Any]:
+        try:
+            return store.create_work_item(
+                body.title,
+                body.goal,
+                origin=body.origin,
+                requested_level=body.requested_level,
+                step_budget=body.step_budget,
+                parent_id=body.parent_id,
+                priority=body.priority,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/v1/work-items/{work_item_id}")
+    def get_work_item(work_item_id: str) -> dict[str, Any]:
+        item = store.get_work_item(work_item_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Work item not found.")
+        return item
+
+    @app.post("/v1/work-items/{work_item_id}/steps", status_code=201)
+    def add_work_step(work_item_id: str, body: WorkStepCreate) -> dict[str, Any]:
+        try:
+            item = store.add_work_step(work_item_id, body.title, body.action_kind)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if item is None:
+            raise HTTPException(status_code=404, detail="Work item not found.")
+        return item
+
+    @app.post("/v1/work-items/{work_item_id}/scope-request")
+    def request_work_scope(work_item_id: str) -> dict[str, Any]:
+        try:
+            item = store.request_work_item_scope(work_item_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if item is None:
+            raise HTTPException(status_code=404, detail="Work item not found.")
+        return item
+
+    @app.post("/v1/work-items/{work_item_id}/{action}")
+    def work_item_action(work_item_id: str, action: Literal["pause", "resume", "complete", "cancel"]) -> dict[str, Any]:
+        try:
+            item = store.set_work_item_status(work_item_id, action)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if item is None:
+            raise HTTPException(status_code=409, detail="Work item cannot make this transition.")
+        return item
+
+    @app.post("/v1/work-items/{work_item_id}/steps/{step_id}/authorize")
+    def authorize_work_step(work_item_id: str, step_id: str) -> dict[str, Any]:
+        result = store.authorize_step(work_item_id, step_id)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Work step not found.")
+        return result
+
+    @app.post("/v1/work-approvals/{approval_id}/decision")
+    def decide_work_approval(approval_id: str, body: WorkApprovalDecision) -> dict[str, Any]:
+        result = store.decide_owner_approval(approval_id, body.approve)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Pending approval not found.")
+        return result
 
     @app.get("/v1/history/sessions")
     def list_history_sessions(

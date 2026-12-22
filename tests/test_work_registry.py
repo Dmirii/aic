@@ -1,9 +1,26 @@
+import asyncio
+from dataclasses import replace
 import tempfile
 import unittest
 from pathlib import Path
 
+import httpx
+
+from app.api import create_app
 from app.database import SQLiteStore
+from app.settings import Settings
 from app.task_policy import Decision, decide
+
+
+class _NoModel:
+    def chat(self, messages):  # pragma: no cover - never called by registry routes
+        raise AssertionError("registry routes must not call the model")
+
+    def model_available(self) -> bool:
+        return True
+
+    def close(self) -> None:
+        pass
 
 
 class TaskPolicyTests(unittest.TestCase):
@@ -19,9 +36,11 @@ class TaskPolicyTests(unittest.TestCase):
     def test_internal_draft_runs_inside_approved_scope(self) -> None:
         self.assertIs(decide("draft.write_internal", 1), Decision.ALLOW)
 
-    def test_external_send_always_needs_per_action_approval(self) -> None:
-        self.assertIs(decide("external.send_message", 2), Decision.OWNER_APPROVAL)
-        self.assertIs(decide("external.send_message", 2, action_approved=True), Decision.ALLOW)
+    def test_external_send_runs_inside_approved_scope(self) -> None:
+        # Owner decision 2026-12-22: per-action approval for external messages and spending was removed.
+        self.assertIs(decide("external.send_message", 2), Decision.ALLOW)
+        self.assertIs(decide("spend.any", 2), Decision.ALLOW)
+        self.assertIs(decide("external.send_message", 1), Decision.DENY)
 
     def test_task_approved_below_required_level_is_denied(self) -> None:
         self.assertIs(decide("automation.run_recurring", 2, True), Decision.DENY)
@@ -69,20 +88,13 @@ class WorkRegistryTests(unittest.TestCase):
         self.assertEqual(refreshed["status"], "draft")
         self.assertEqual(refreshed["approved_level"], 0)
 
-    def test_aic_level_one_work_is_standing_and_external_send_still_asks(self) -> None:
+    def test_aic_level_two_work_runs_inside_core_scope_without_per_action_prompt(self) -> None:
         item = self._item(origin="aic", requested_level=2)
         self.assertEqual(item["status"], "active")
         self.assertEqual(item["approved_level"], 2)
         self.store.add_work_step(item["id"], "Отправить письмо", "external.send_message")
         step_id = self.store.get_work_item(item["id"])["steps"][0]["id"]
-
-        result = self.store.authorize_step(item["id"], step_id)
-        self.assertEqual(result["decision"], "owner_approval")
-        self.store.decide_owner_approval(result["approval_id"], True)
-
         self.assertEqual(self.store.authorize_step(item["id"], step_id)["decision"], "allow")
-        # The one-time approval is consumed, so the next send asks again.
-        self.assertEqual(self.store.authorize_step(item["id"], step_id)["decision"], "owner_approval")
 
     def test_aic_level_three_needs_owner_scope(self) -> None:
         item = self._item(origin="aic", requested_level=3)
@@ -122,6 +134,96 @@ class WorkRegistryTests(unittest.TestCase):
         cancelled = self.store.set_work_item_status(item["id"], "cancel")
         self.assertEqual(cancelled["status"], "cancelled")
         self.assertEqual(cancelled["pending_approvals"], [])
+
+
+class WorkRegistryApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        root = Path(self._tmp.name)
+        self.settings = replace(
+            Settings.from_env(),
+            database_path=root / "assistant.sqlite3",
+            local_files_root=root / "data" / "aic-files",
+        )
+        self.store = SQLiteStore(self.settings.database_path)
+        self.store.initialize()
+        self.app = create_app(self.settings, self.store, _NoModel())
+
+    def _run(self, scenario):
+        async def runner() -> None:
+            async with self.app.router.lifespan_context(self.app):
+                transport = httpx.ASGITransport(app=self.app)
+                async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as client:
+                    await scenario(client)
+
+        asyncio.run(runner())
+
+    def test_owner_flow_over_api_respects_policy(self) -> None:
+        async def scenario(client) -> None:
+            created = await client.post(
+                "/v1/work-items",
+                json={"origin": "global", "title": "Книги", "goal": "Исправить серию", "requested_level": 1},
+            )
+            self.assertEqual(created.status_code, 201)
+            item_id = created.json()["id"]
+            self.assertEqual(created.json()["status"], "draft")
+
+            step = await client.post(
+                f"/v1/work-items/{item_id}/steps",
+                json={"title": "Черновик главы", "action_kind": "draft.write_internal"},
+            )
+            self.assertEqual(step.status_code, 201)
+            step_id = step.json()["steps"][0]["id"]
+
+            requested = await client.post(f"/v1/work-items/{item_id}/scope-request")
+            self.assertEqual(requested.json()["status"], "awaiting_approval")
+            approval_id = requested.json()["pending_approvals"][0]["id"]
+            decided = await client.post(f"/v1/work-approvals/{approval_id}/decision", json={"approve": True})
+            self.assertEqual(decided.json()["status"], "approved")
+
+            allowed = await client.post(f"/v1/work-items/{item_id}/steps/{step_id}/authorize")
+            self.assertEqual(allowed.json()["decision"], "allow")
+
+            proposal = await client.post(
+                f"/v1/work-items/{item_id}/steps",
+                json={"title": "Сменить модель", "action_kind": "self.change_model"},
+            )
+            proposal_step = proposal.json()["steps"][1]["id"]
+            result = await client.post(f"/v1/work-items/{item_id}/steps/{proposal_step}/authorize")
+            self.assertEqual(result.json()["decision"], "propose_only")
+
+            unknown = await client.post(
+                f"/v1/work-items/{item_id}/steps", json={"title": "Shell", "action_kind": "shell.exec"}
+            )
+            self.assertEqual(unknown.status_code, 422)
+
+            paused = await client.post(f"/v1/work-items/{item_id}/pause")
+            self.assertEqual(paused.json()["status"], "paused")
+            missing = await client.get("/v1/work-items/does-not-exist")
+            self.assertEqual(missing.status_code, 404)
+
+        self._run(scenario)
+
+    def test_api_rejects_unknown_origin_and_extra_fields(self) -> None:
+        async def scenario(client) -> None:
+            bad_origin = await client.post(
+                "/v1/work-items",
+                json={"origin": "root", "title": "x", "goal": "y", "requested_level": 1},
+            )
+            self.assertEqual(bad_origin.status_code, 422)
+            extra = await client.post(
+                "/v1/work-items",
+                json={"origin": "user", "title": "x", "goal": "y", "requested_level": 1, "approved": True},
+            )
+            self.assertEqual(extra.status_code, 422)
+            level_four = await client.post(
+                "/v1/work-items",
+                json={"origin": "aic", "title": "x", "goal": "y", "requested_level": 4},
+            )
+            self.assertEqual(level_four.status_code, 422)
+
+        self._run(scenario)
 
 
 if __name__ == "__main__":
