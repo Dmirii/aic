@@ -82,6 +82,53 @@ class DashboardDomTests(unittest.TestCase):
         )
         self.assertIn("Task workspace DOM scenarios: 8 OK", result.stdout)
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for the dashboard DOM harness")
+    def test_architecture_panel_separates_live_connections_from_planned_items(self) -> None:
+        page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
+        parser = DashboardStructureParser()
+        parser.feed(page)
+        ids = set(parser.ids)
+        self.assertIn("architecture-panel", ids)
+        self.assertIn("architecture-map", ids)
+        self.assertIn('href="#architecture-panel"', page)
+        for marker in (
+            '<svg xmlns="http://www.w3.org/2000/svg"',
+            'class="architecture-svg"',
+            'data-architecture-lamp="browser"',
+            'data-architecture-state="ollama"',
+            'data-architecture-source="api"',
+            'DATA SOURCES: /v1/status + /v1/model',
+            'class="node-icon" transform=',
+            "CURRENT LEVEL: LOCAL MODULAR MONOLITH · CONTROLLED PILOT",
+            "NO AUTONOMOUS LOOP",
+            "Short-term memory",
+            "Long-term memory / files",
+            "ТЕКУЩИЕ ПОДКЛЮЧЕНИЯ",
+            "ЛОКАЛЬНЫЕ МОДЕЛИ",
+            "PLANNED · НЕ ПОДКЛЮЧЕНО",
+            "Agent Skills",
+            "MCP client / server",
+            "Global coordinator",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, page)
+        self.assertNotIn("DEMO / VISUAL PROTOTYPE", page)
+        self.assertEqual(page.count('class="node-icon" transform='), 14)
+        result = subprocess.run(
+            ["node", "tests/dashboard_architecture_harness.js"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(
+            result.returncode,
+            0,
+            msg=f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
+        )
+        self.assertIn("Architecture DOM scenarios: 5 OK", result.stdout)
+
     def test_status_navigation_targets_real_sections_and_filter_placement(self) -> None:
         page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
         parser = DashboardStructureParser()
