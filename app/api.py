@@ -19,6 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .channels import Channel
 from .database import SQLiteStore
 from .model_provider import ModelProvider
+from .model_registry import ModelCatalogUnavailable, ModelRegistry, ModelRegistryError, ModelSelectionError
 from .local_files import (
     LocalFileError,
     LocalFileReader,
@@ -34,7 +35,7 @@ from .research import PageFetcher, WebResearchWorkflow
 from .retention import RetentionPlan
 from .search_provider import SearchProvider, SearXNGSearchProvider
 from .settings import Settings
-from .status import public_status
+from .status import public_status, ui_connector_visibility
 from .task_runner import TaskRunner
 from .web_fetch import SafeHTTPSFetcher
 from .yandex_connectors import YandexConnectorError, YandexDataAccess
@@ -45,6 +46,13 @@ class ChatRequest(BaseModel):
 
     message: str = Field(min_length=1, max_length=20000)
     session_id: UUID | None = None
+
+
+class PrimaryModelUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    model: str = Field(min_length=1, max_length=200)
+    confirm: Literal[True]
 
 
 class ChatSource(BaseModel):
@@ -297,7 +305,9 @@ def create_app(
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or SQLiteStore(settings.database_path)
+    model_registry = ModelRegistry(settings, store)
     model_provider = model_provider or OllamaClient(settings)
+    model_registry.attach(model_provider)
     if settings.search_provider_id == "searxng":
         search_provider = search_provider or SearXNGSearchProvider(
             settings.searxng_base_url,
@@ -366,6 +376,7 @@ def create_app(
     app.state.settings = settings
     app.state.store = store
     app.state.model_provider = model_provider
+    app.state.model_registry = model_registry
     app.state.orchestrator = orchestrator
     app.state.task_runner = task_runner
     app.state.remote_channels = remote_channels
@@ -499,6 +510,24 @@ def create_app(
             "paid_provider": False,
         }
 
+    @app.get("/v1/model")
+    def primary_model_settings() -> dict[str, Any]:
+        try:
+            return model_registry.snapshot()
+        except ModelRegistryError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+
+    @app.put("/v1/model")
+    def update_primary_model(body: PrimaryModelUpdate) -> dict[str, Any]:
+        try:
+            return model_registry.select(body.model)
+        except ModelSelectionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        except ModelCatalogUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+        except ModelRegistryError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+
     @app.get("/v1/status")
     def local_status() -> dict[str, Any]:
         try:
@@ -551,6 +580,7 @@ def create_app(
                 "external_services": sum(int(remote_status[name]["configured"]) for name in ("telegram", "mailru")),
                 "tools": "disabled",
             },
+            "ui_connectors": ui_connector_visibility(remote_status, search_status, yandex_status),
             "remote_channels": remote_status,
             "remote_monitoring": {"publication": "disabled", "safe_static_export": True},
         }
