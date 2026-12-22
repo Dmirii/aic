@@ -354,10 +354,20 @@ def create_app(
         task_runner.start()
         await remote_channels.start()
         try:
+            start_yandex = getattr(yandex_access, "start", None)
+            if start_yandex is not None:
+                await start_yandex()
             yield
         finally:
             await remote_channels.stop()
-            yandex_access.close()
+            close_yandex = getattr(yandex_access, "aclose", None)
+            if close_yandex is not None:
+                await close_yandex()
+            else:
+                stop_yandex = getattr(yandex_access, "stop", None)
+                if stop_yandex is not None:
+                    await stop_yandex()
+                yandex_access.close()
             task_runner.stop()
             orchestrator.scheduler.close()
             model_provider.close()
@@ -668,7 +678,9 @@ def create_app(
                 "mail": {
                     "configured": yandex_status["mail"]["configured"],
                     "transport": "imap_ssl_read_only",
-                    "on_demand_only": True,
+                    "on_demand_only": False,
+                    "content_on_demand_only": True,
+                    "connection_polling": yandex_status["mail"].get("automatic_polling", False),
                     "smtp": False,
                     "attachments": False,
                     "mailbox_mutations": False,
@@ -683,7 +695,9 @@ def create_app(
                     "yandex_360_plan_required": True,
                 },
                 "credentials_in_status": False,
-                "automatic_polling": False,
+                "automatic_polling": yandex_status["mail"].get("automatic_polling", False),
+                "automatic_polling_scope": "mail_connection_preflight",
+                "disk_automatic_polling": False,
             },
             "tools_enabled": False,
             "general_tools_enabled": False,

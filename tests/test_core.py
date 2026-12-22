@@ -518,7 +518,7 @@ class CoreTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
-    def test_dashboard_separates_connector_cards_from_functional_blocks(self) -> None:
+    def test_dashboard_connector_filter_and_functional_block_projection(self) -> None:
         page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
         markers = (
             '<section id="connectors-panel" hidden data-connector-panel="connectors">',
@@ -529,7 +529,19 @@ class CoreTests(unittest.TestCase):
             'id="telegram-voice-status" data-connector-block="telegram" hidden',
             "document.querySelectorAll('[data-connector], [data-connector-block]')",
             "const isCard=typeof block.dataset.connector==='string';",
-            "const visible=isCard||visibility[connector]===true;",
+            "const filteredInactive=hideInactiveConnectors&&!isCard&&onlineConnectors[connector]!==true;",
+            "const visible=isCard||(connectorVisibility[connector]===true&&!filteredInactive);",
+            "const yandexMail=renderRemoteConnector('yandex-mail',yandex.mail);",
+            'id="connector-filter-toggle"',
+            'id="connector-filter-empty"',
+            'let hideInactiveConnectors=false;',
+            'let connectorInventoryVisible=false;',
+            'let connectorVisibility=null;',
+            'function sortConnectorCards()',
+            'function applyConnectorProjection()',
+            'function applyConnectorCardFilter()',
+            'sortConnectorCards();',
+            'applyConnectorCardFilter();',
             'panelCounts[block.dataset.panelRef]',
         )
         for marker in markers:

@@ -20,7 +20,7 @@ class PublicStatusTests(unittest.TestCase):
                     "query": "private-query-marker",
                 },
                 "yandex": {
-                    "mail": {"configured": True, "last_result": "checked", "address": "private-yandex-address"},
+                    "mail": {"configured": True, "running": True, "last_result": "checked", "address": "private-yandex-address"},
                     "disk": {"configured": True, "last_result": "temporarily_unavailable", "path": "private-yandex-path"},
                 },
             },
@@ -81,6 +81,18 @@ class PublicStatusTests(unittest.TestCase):
             "messages",
         ):
             self.assertNotIn(private_marker, encoded)
+
+    def test_yandex_mail_uses_the_common_email_running_state(self) -> None:
+        snapshot = {
+            "integrations": {
+                "yandex": {
+                    "mail": {"configured": True, "running": True, "last_result": "idle"},
+                }
+            }
+        }
+        self.assertEqual(public_status(snapshot)["connectors"]["yandex_mail"], "starting")
+        snapshot["integrations"]["yandex"]["mail"]["running"] = False
+        self.assertEqual(public_status(snapshot)["connectors"]["yandex_mail"], "offline")
 
     def test_public_projection_fails_closed_for_disabled_or_unhealthy_adapters(self) -> None:
         snapshot = {
