@@ -276,3 +276,27 @@ class WorkRegistryDashboardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DashboardScriptOrderTests(unittest.TestCase):
+    """Top-level startup calls must only use functions declared in the same <script> block.
+
+    Function declarations in a later classic <script> do not exist yet when an
+    earlier block runs; a startup call to them throws before any loader starts.
+    """
+
+    def test_startup_promise_all_only_calls_functions_from_its_own_script(self) -> None:
+        import re
+
+        page = (PROJECT_ROOT / "web" / "local-dashboard.html").read_text(encoding="utf-8")
+        scripts = re.findall(r"<script>(.*?)</script>", page, flags=re.S)
+        startup = [script for script in scripts if "Promise.all([loadStatus(),loadTasks()" in script]
+        self.assertEqual(len(startup), 1, "exactly one script must start the dashboard loaders")
+        body = startup[0]
+        start = body.index("Promise.all([loadStatus(),loadTasks()")
+        call = body[start : body.index("])", start) + 1]
+        call = call.replace("Promise.all(", "")
+        called = set(re.findall(r"\b([A-Za-z_]\w*)\(", call))
+        declared = set(re.findall(r"function\s+([A-Za-z_]\w*)\s*\(", body))
+        missing = sorted(name for name in called if name not in declared)
+        self.assertEqual(missing, [], "startup loaders must be declared in the same script block")
