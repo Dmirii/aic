@@ -129,7 +129,7 @@ class PublicStatusTests(unittest.TestCase):
 
 
 class ConnectorVisibilityTests(unittest.TestCase):
-    def test_unconfigured_and_malformed_connectors_are_hidden(self) -> None:
+    def test_unconfigured_and_malformed_connectors_hide_functional_blocks(self) -> None:
         visibility = ui_connector_visibility(
             {
                 "mailru": {"configured": "true"},
