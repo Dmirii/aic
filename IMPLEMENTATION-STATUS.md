@@ -44,7 +44,7 @@ The accessible Arena copy is still a development workspace. The Windows target i
 - Unified work registry (`work_items`, `work_steps`, `owner_approvals`, schema v7) for global, AIC and user origins. Owner approves global scope; AIC and user items up to level 2 run inside the approved core scope.
 - Single policy gate (`task_policy.decide` and `SQLiteStore.authorize_step`). Unknown actions are denied; changes to AIC itself are only proposed.
 - Level-1 cycle (`app/work_cycle.py`): internal handlers only (draft through the model, journal entry, unverified memory candidate). Journal records kinds and titles, never draft text. Disabled by default; manual tick, background runner (`AIC_WORK_CYCLE_INTERVAL_SECONDS`), kill switch that pauses active items.
-- Dashboard block «Реестр задач AIC» in the task section; architecture panel states the cycle is off by default.
+- Dashboard block «Задачи» (section 09: mode card, creation wizard, task tree); architecture panel states the cycle is off by default.
 - Owner decision 2026-12-22: per-action approval for external messages and publishing inside an approved level was removed; spending remains a separate owner decision.
 
 ## Verification

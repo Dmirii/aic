@@ -216,7 +216,7 @@ createdTask = null;
 await queueReindex.click();
 assert.deepStrictEqual(createdTask, {
   task_type: 'maintenance.rebuild_knowledge_index',
-  title: 'Перестроить локальный индекс знаний',
+  title: 'Пересобрать индекс заметок',
   priority: 1,
 });
 assert.strictEqual(taskRows.length, 5);

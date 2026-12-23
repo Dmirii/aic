@@ -100,7 +100,7 @@ class DashboardDomTests(unittest.TestCase):
             'ИСТОЧНИКИ ДАННЫХ: /v1/status + /v1/model',
             'class="node-icon" transform=',
             "ТЕКУЩИЙ УРОВЕНЬ: ЛОКАЛЬНЫЙ МОДУЛЬНЫЙ МОНОЛИТ · ОГРАНИЧЕННЫЙ ПИЛОТ",
-            "ЦИКЛ ЗАДАЧ УРОВНЯ 1 · ВЫКЛЮЧЕН ПО УМОЛЧАНИЮ",
+            "ЦИКЛ ЗАДАЧ УРОВНЕЙ 1–2 · ВЫКЛЮЧЕН ПО УМОЛЧАНИЮ",
             "Краткосрочная память",
             "Долгосрочная память / файлы",
             "ТЕКУЩИЕ ПОДКЛЮЧЕНИЯ",
@@ -170,11 +170,11 @@ class DashboardDomTests(unittest.TestCase):
         status = (PROJECT_ROOT / "web/status-dashboard.html").read_text(encoding="utf-8")
         for marker in (
             "AIC · ЛОКАЛЬНЫЙ ПЕРСОНАЛЬНЫЙ ТЕРМИНАЛ",
-            "06 / СОСТОЯНИЕ ЯДРА",
+            "07 / СОСТОЯНИЕ ЯДРА",
             "09 / ЗАДАЧИ",
             "01 / ЛОКАЛЬНЫЙ ЧАТ",
-            "05 / ПРОФИЛЬ ВЛАДЕЛЬЦА",
-            "04 / БАЗА ЗНАНИЙ",
+            "06 / ПРОФИЛЬ ВЛАДЕЛЬЦА",
+            "05 / БАЗА ЗНАНИЙ",
             "ТЕРМИНАЛ ГОТОВ // ОЖИДАЮ ВВОД",
             "Фоновая проверка IMAP только для чтения",
             "interfaceLabel('memoryKind',item.kind)",
@@ -220,7 +220,7 @@ class DashboardDomTests(unittest.TestCase):
         expected_links = {
             "#model-panel",
             "#activity-details",
-            "#tasks-panel",
+            "#service-block",
             "#model-request-details",
             "#storage-details",
             "/status-preview",
