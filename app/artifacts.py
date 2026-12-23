@@ -79,6 +79,12 @@ class ArtifactStore:
         )
         return artifact_id
 
+    def remove_files(self, file_names: list[str]) -> None:
+        """Delete stored result files, keeping every path inside the artifact folder."""
+        for name in file_names:
+            with suppress(FileNotFoundError):
+                (self.root / Path(name).name).unlink()
+
     def purge_expired(self, now: datetime | None = None) -> int:
         """Delete expired files and mark their rows. Returns the number removed."""
 

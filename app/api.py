@@ -451,11 +451,12 @@ def create_app(
             lambda: remote_channels.has_adapter("mailru"),
         )
     )
+    artifact_store = ArtifactStore(store)
     work_cycle = WorkCycle(
         store,
         model_provider,
         connectors=connector_registry,
-        artifacts=ArtifactStore(store),
+        artifacts=artifact_store,
     )
     work_cycle_runner = WorkCycleRunner(
         work_cycle,
@@ -1209,6 +1210,17 @@ def create_app(
         if item is None:
             raise HTTPException(status_code=409, detail="Work item cannot make this transition.")
         return item
+
+    @app.delete("/v1/work-items/{work_item_id}")
+    def delete_work_item(work_item_id: str) -> dict[str, Any]:
+        try:
+            files = store.delete_work_item(work_item_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if files is None:
+            raise HTTPException(status_code=404, detail="Work item not found.")
+        artifact_store.remove_files(files)
+        return {"deleted": True, "work_item_id": work_item_id}
 
     @app.post("/v1/work-items/{work_item_id}/steps/{step_id}/authorize")
     def authorize_work_step(work_item_id: str, step_id: str) -> dict[str, Any]:
