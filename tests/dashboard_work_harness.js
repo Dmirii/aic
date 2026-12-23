@@ -99,7 +99,9 @@ assert(text.includes('1.3  Письмо клиенту'), 'second subtask must b
 assert(text.includes('Что дальше:'), 'every task must say what happens next in plain words');
 assert(text.includes('Выполняется. Шагов использовано: 1 из 5.'), 'active task must describe progress in plain words');
 
-const scheduled = { ...item, schedule_time: '09:00' };
+const scheduled = { ...item, schedule_time: '09:00', requested_level: 3 };
+const unscheduledText = context.__render({ ...item, requested_level: 1 }, 2).text();
+assert(!unscheduledText.includes('Каждый день'), 'schedule must be hidden for tasks below level 3');
 const scheduledText = context.__render(scheduled, 2).text();
 assert(scheduledText.includes('2. Книги'), 'task number must be shown on the task');
 assert(scheduledText.includes('2.2  Черновик главы'), 'subtask numbers must follow the task number');

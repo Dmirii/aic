@@ -254,7 +254,7 @@ class WorkRegistryDashboardTests(unittest.TestCase):
             "work-item-form",
             "work-mode-card",
             "work-expand-all",
-            "wizard-subtasks",
+            "work-wizard",
             "service-block",
             "work-current",
             "work-current-list",
