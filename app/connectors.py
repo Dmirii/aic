@@ -133,6 +133,99 @@ class ConnectorRegistry:
             )
         return sorted(rows, key=lambda row: row["connector_id"])
 
+    def step_kind_catalog(self) -> list[dict[str, Any]]:
+        """Describe every step kind for the owner's form. Validation stays in `check_step`.
+
+        Fields are generic: the form shows only the ones that apply to the chosen action.
+        `available` is a live check; `reason` explains why a kind cannot be used now.
+        """
+
+        readable = [c for c in self._connectors.values() if c.spec.capability != "channel"]
+        channels = [c for c in self._connectors.values() if c.spec.capability == "channel"]
+        web = [c for c in self._connectors.values() if c.spec.capability == "web"]
+
+        def ready(group: list[Connector]) -> tuple[bool, str | None]:
+            if not group:
+                return False, "Нет подключённых источников."
+            if not any(c.available() for c in group):
+                return False, "Источник не настроен."
+            return True, None
+
+        web_ok, web_reason = ready(web)
+        read_ok, read_reason = ready(readable)
+        channel_ok, channel_reason = ready(channels)
+        kinds: list[dict[str, Any]] = [
+            {
+                "kind": "web.search",
+                "title": "Найти в интернете",
+                "hint": "Поиск по всем подключённым поисковым источникам.",
+                "available": web_ok,
+                "reason": web_reason,
+                "fields": [
+                    {"name": "query", "label": "Что найти", "type": "text", "required": True, "max_length": MAX_QUERY_CHARS},
+                    {"name": "max_results", "label": "Сколько результатов", "type": "number", "required": False,
+                     "default": 5, "min": 1, "max": MAX_WEB_RESULTS},
+                ],
+            },
+            {
+                "kind": "source.read_connector",
+                "title": "Взять данные из источника",
+                "hint": "Читает данные из разрешённого источника. Сырой ответ сохраняется на 30 дней.",
+                "available": read_ok,
+                "reason": read_reason,
+                "fields": [
+                    {"name": "connector_id", "label": "Источник", "type": "connector", "scope": "readable", "required": True},
+                    {"name": "action", "label": "Что сделать", "type": "action", "required": True},
+                    {"name": "query", "label": "Что искать", "type": "text", "required": True,
+                     "applies_to": ["search"], "max_length": MAX_QUERY_CHARS},
+                    {"name": "path", "label": "Путь", "type": "text", "required": True,
+                     "applies_to": ["read"], "max_length": MAX_PATH_CHARS},
+                    {"name": "currency", "label": "Код валюты (три буквы)", "type": "text", "required": True,
+                     "applies_to": ["rate"], "max_length": 3},
+                ],
+            },
+            {
+                "kind": "memory.task_write",
+                "title": "Сохранить значение в память задачи",
+                "hint": "Сохраняет результат источника под коротким именем. Имя можно использовать в тексте сообщения.",
+                "available": read_ok,
+                "reason": read_reason,
+                "fields": [
+                    {"name": "key", "label": "Имя значения", "type": "text", "required": True, "max_length": 40,
+                     "help": "Латиница, строчные буквы, цифры и подчёркивание."},
+                    {"name": "connector_id", "label": "Откуда взять", "type": "connector", "scope": "readable", "required": True},
+                    {"name": "action", "label": "Что сделать", "type": "action", "required": True},
+                ],
+            },
+            {
+                "kind": "external.send_message",
+                "title": "Отправить владельцу в Telegram",
+                "hint": "Отправляет только получателям из списка разрешённых.",
+                "available": channel_ok,
+                "reason": channel_reason,
+                "fields": [
+                    {"name": "connector_id", "label": "Канал", "type": "connector", "scope": "channel", "required": True},
+                    {"name": "action", "label": "Действие", "type": "fixed", "value": SEND_ACTION, "required": True},
+                    {"name": "chat_id", "label": "ID получателя", "type": "number", "required": True, "min": 1},
+                    {"name": "template", "label": "Текст сообщения", "type": "text", "required": True,
+                     "max_length": MAX_MESSAGE_CHARS,
+                     "help": "Сохранённые значения вставляются как {имя[поле]}."},
+                ],
+            },
+            {"kind": "draft.write_internal", "title": "Черновик текста", "hint": "Пишет внутренний черновик. Наружу ничего не отправляется.",
+             "available": True, "reason": None, "fields": []},
+            {"kind": "journal.write", "title": "Запись в журнал", "hint": "Добавляет запись в журнал.",
+             "available": True, "reason": None, "fields": []},
+            {"kind": "memory.propose", "title": "Предложить запись в память",
+             "hint": "Без вашего подтверждения ничего не сохраняется.", "available": True, "reason": None, "fields": []},
+            {"kind": "spend.any", "title": "Расход", "hint": "Пока не выполняется.",
+             "available": False, "reason": "Пока не выполняется.", "fields": []},
+            {"kind": "automation.run_recurring", "title": "Повтор по расписанию",
+             "hint": "Задаётся расписанием задачи уровня 3.", "available": False,
+             "reason": "Задаётся расписанием задачи уровня 3.", "fields": []},
+        ]
+        return kinds
+
     def check_step(self, action_kind: str, params: dict[str, Any] | None) -> dict[str, Any] | None:
         """Validate step parameters at creation time. Returns canonical params or None."""
 

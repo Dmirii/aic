@@ -4,8 +4,8 @@ const vm = require('vm');
 
 const html = fs.readFileSync('web/local-dashboard.html', 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
-const script = scripts.find((candidate) => candidate.includes('const workKinds=')) || '';
-const start = script.indexOf('const workKinds=');
+const script = scripts.find((candidate) => candidate.includes('const workStatusLabels=')) || '';
+const start = script.indexOf('const workStatusLabels=');
 const end = script.indexOf("$('work-items-refresh')", start);
 assert(start >= 0 && end > start, 'work registry functions must be present');
 const segment = script.slice(start, end);
@@ -29,6 +29,9 @@ class FakeElement {
   setAttribute(name, value) { this.attributes[name] = String(value); }
   addEventListener(type, handler) { this.listeners[type] = handler; }
   reset() {}
+  querySelectorAll() { return []; }
+  querySelector() { return null; }
+  replaceWith() {}
   text() { return [this.textContent, ...this.children.map((child) => child.text())].join(' '); }
   find(predicate) {
     if (predicate(this)) return this;

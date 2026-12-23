@@ -1179,6 +1179,10 @@ def create_app(
     def list_connectors() -> dict[str, Any]:
         return {"connectors": connector_registry.describe()}
 
+    @app.get("/v1/work-step-kinds")
+    def list_work_step_kinds() -> dict[str, Any]:
+        return {"kinds": connector_registry.step_kind_catalog()}
+
     @app.post("/v1/work-items/{work_item_id}/steps", status_code=201)
     def add_work_step(work_item_id: str, body: WorkStepCreate) -> dict[str, Any]:
         try:
