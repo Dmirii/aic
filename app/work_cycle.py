@@ -1,9 +1,11 @@
 """Level-1 work cycle for owner-approved work items.
 
 One tick claims a bounded number of pending steps, passes each one through the
-single policy gate (`SQLiteStore.authorize_step`), executes only the internal
-handlers registered here, and records every decision in the local journal.
-The journal stores action kinds and titles, never draft text.
+single policy gate (`SQLiteStore.authorize_step`), executes only the handlers
+registered here, and records every decision in the local journal. Handlers are
+internal drafts/journal/memory candidates, or read-only connector calls through
+`ConnectorRegistry`. Raw connector results go to artifacts with a 30-day
+retention; the journal and step summaries never contain draft text or raw results.
 
 The cycle is disabled by default. Owner-triggered ticks and the kill switch are
 the only entry points; there is no background loop in this stage.
@@ -11,10 +13,13 @@ the only entry points; there is no background loop in this stage.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from typing import Any, Callable
 
+from .artifacts import ArtifactStore
+from .connectors import ConnectorRegistry, ConnectorUnavailable
 from .database import SQLiteStore
 from .task_policy import EXECUTABLE_KINDS, Decision
 
@@ -29,13 +34,25 @@ _DRAFT_SYSTEM_PROMPT = (
 
 
 class WorkCycle:
-    def __init__(self, store: SQLiteStore, model: Any) -> None:
+    def __init__(
+        self,
+        store: SQLiteStore,
+        model: Any,
+        connectors: ConnectorRegistry | None = None,
+        artifacts: ArtifactStore | None = None,
+    ) -> None:
         self.store = store
         self.model = model
+        self.connectors = connectors if connectors is not None else ConnectorRegistry()
+        self.artifacts = artifacts if artifacts is not None else ArtifactStore(store)
 
     def tick(self, max_steps: int = 1) -> dict[str, Any]:
         if not self.store.work_cycle_enabled():
             return {"status": "disabled", "executed": 0, "held": 0, "steps": []}
+        try:
+            self.artifacts.purge_expired()
+        except Exception:  # noqa: BLE001 - cleanup failure must not stop the cycle
+            logger.warning("Connector artifact cleanup failed; it will retry on the next tick.")
         max_steps = max(1, min(int(max_steps), MAX_TICK_STEPS))
         executed: list[dict[str, str]] = []
         held = 0
@@ -63,9 +80,17 @@ class WorkCycle:
 
             try:
                 output = self._execute(candidate)
+            except ConnectorUnavailable as exc:
+                # Only a fixed code reaches the journal, never provider text.
+                self.store.block_step(step_id)
+                self.store.record_step_outcome(step_id, status="failed", summary=exc.code, artifact_id=None)
+                self._journal("work_step_failed", f"{kind}: {exc.code}")
+                held += 1
+                continue
             except Exception:  # noqa: BLE001 - keep the cycle alive; the detail stays out of the journal
                 logger.warning("Work step %s failed during execution.", step_id)
                 self.store.block_step(step_id)
+                self.store.record_step_outcome(step_id, status="failed", summary="execution_failed", artifact_id=None)
                 self._journal("work_step_failed", f"{kind}: execution failed")
                 held += 1
                 continue
@@ -98,10 +123,44 @@ class WorkCycle:
         if kind == "memory.propose":
             # Proposal only: unverified candidates are not written to curated memory.
             return f"Кандидат памяти (не подтверждён): {title}"
+        if kind == "web.search":
+            params = _load_params(candidate)
+            response = self.connectors.run_web_search(params["query"], params["max_results"])
+            return self._keep_connector_result(candidate, "web", "search", response, "Веб-поиск")
+        if kind == "source.read_connector":
+            params = _load_params(candidate)
+            payload = self.connectors.run(params["connector_id"], params["action"], params)
+            return self._keep_connector_result(
+                candidate, params["connector_id"], params["action"], payload, "Чтение источника"
+            )
         raise ValueError("No handler for this action kind.")
+
+    def _keep_connector_result(
+        self, candidate: dict[str, Any], connector_id: str, action: str, payload: Any, prefix: str
+    ) -> str:
+        """Keep the raw payload as an artifact and return a short summary for the step."""
+
+        artifact_id = self.artifacts.save(candidate["step_id"], connector_id, action, payload)
+        count = len(payload.get("items", [])) if isinstance(payload, dict) and "items" in payload else None
+        if count is None and isinstance(payload, list):
+            count = len(payload)
+        detail = f"найдено {count}" if count is not None else "ответ получен"
+        summary = f"{prefix}: {detail}; артефакт {artifact_id[:8]}"
+        self.store.record_step_outcome(candidate["step_id"], status="ok", summary=summary, artifact_id=artifact_id)
+        return summary
 
     def _journal(self, event_type: str, summary: str) -> None:
         self.store.add_journal_entry(event_type, summary)
+
+
+def _load_params(candidate: dict[str, Any]) -> dict[str, Any]:
+    raw = candidate.get("params_json")
+    if not raw:
+        raise ValueError("Step parameters are missing.")
+    params = json.loads(raw)
+    if not isinstance(params, dict):
+        raise ValueError("Step parameters are invalid.")
+    return params
 
 
 class WorkCycleRunner:

@@ -324,7 +324,7 @@ class LocalFileKnowledgeStoreTests(unittest.TestCase):
             duplicate = store.add_allowed_local_file_root(selected_path)
             self.assertEqual(duplicate["id"], added["id"])
             self.assertEqual(len(store.list_allowed_local_file_roots()), 1)
-            self.assertEqual(store.status_summary()["schema_version"], 7)
+            self.assertEqual(store.status_summary()["schema_version"], 8)
 
             reopened = SQLiteStore(database_path)
             reopened.initialize()
@@ -358,7 +358,7 @@ class LocalFileKnowledgeStoreTests(unittest.TestCase):
                     "SELECT value FROM schema_meta WHERE key = 'schema_version'"
                 ).fetchone()[0]
             self.assertIsNotNone(table)
-            self.assertEqual(version, "7")
+            self.assertEqual(version, "8")
 
 
 if __name__ == "__main__":

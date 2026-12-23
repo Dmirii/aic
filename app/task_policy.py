@@ -39,9 +39,11 @@ ACTION_RULES: dict[str, ActionRule] = {
     "journal.write": ActionRule(TaskLevel.DRAFT, summary="Append to the local journal"),
     "memory.propose": ActionRule(TaskLevel.DRAFT, summary="Propose unverified memory candidates"),
     "source.read_connector": ActionRule(
-        TaskLevel.CONFIRMED_ACTION, summary="Read an approved connector as temporary context"
+        TaskLevel.CONFIRMED_ACTION, summary="Read an approved read-only connector; raw result kept 30 days"
     ),
-    "web.search": ActionRule(TaskLevel.CONFIRMED_ACTION, summary="Local web search within quota"),
+    "web.search": ActionRule(
+        TaskLevel.CONFIRMED_ACTION, summary="Public web search through registered connectors; raw result kept 30 days"
+    ),
     "external.send_message": ActionRule(
         TaskLevel.CONFIRMED_ACTION, summary="Send a message to an external party within approved scope"
     ),
@@ -54,8 +56,11 @@ ACTION_RULES: dict[str, ActionRule] = {
     ),
 }
 
-# Kinds with an internal, level-1 handler in app/work_cycle.py. Others are held.
-EXECUTABLE_KINDS: frozenset[str] = frozenset({"draft.write_internal", "journal.write", "memory.propose"})
+# Kinds with a handler in app/work_cycle.py. Others are held. Connector kinds are
+# read-only: the connector registry has no write vocabulary.
+EXECUTABLE_KINDS: frozenset[str] = frozenset(
+    {"draft.write_internal", "journal.write", "memory.propose", "web.search", "source.read_connector"}
+)
 
 # Changes to AIC itself are never executed by the task loop.
 SELF_CHANGE_KINDS: frozenset[str] = frozenset(

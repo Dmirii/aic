@@ -17,7 +17,7 @@ from .channels import Channel
 from .model_provider import validate_model_name
 
 
-_SCHEMA_VERSION = 7
+_SCHEMA_VERSION = 8
 _FTS_TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 _CREDENTIAL_KEY_RE = re.compile(
     r"(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
@@ -247,6 +247,29 @@ CREATE TABLE IF NOT EXISTS work_steps (
     UNIQUE (work_item_id, position)
 );
 
+CREATE TABLE IF NOT EXISTS step_results (
+    step_id TEXT PRIMARY KEY REFERENCES work_steps(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('ok', 'failed')),
+    summary TEXT NOT NULL,
+    artifact_id TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS work_artifacts (
+    id TEXT PRIMARY KEY,
+    step_id TEXT NOT NULL REFERENCES work_steps(id) ON DELETE CASCADE,
+    connector_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    content_sha256 TEXT NOT NULL,
+    byte_size INTEGER NOT NULL CHECK (byte_size >= 0),
+    file_name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    deleted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_work_artifacts_expiry
+    ON work_artifacts (expires_at) WHERE deleted_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS owner_approvals (
     id TEXT PRIMARY KEY,
     work_item_id TEXT NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
@@ -404,6 +427,8 @@ class SQLiteStore:
         if not columns:
             return
         with connection:
+            if "params_json" not in columns:
+                connection.execute("ALTER TABLE work_steps ADD COLUMN params_json TEXT")
             if "result_text" not in columns:
                 connection.execute("ALTER TABLE work_steps ADD COLUMN result_text TEXT")
             if "executed_at" not in columns:
@@ -2404,7 +2429,9 @@ class SQLiteStore:
                 )
         return self.get_work_item(item_id)  # type: ignore[return-value]
 
-    def add_work_step(self, work_item_id: str, title: str, action_kind: str) -> dict[str, Any] | None:
+    def add_work_step(
+        self, work_item_id: str, title: str, action_kind: str, params_json: str | None = None
+    ) -> dict[str, Any] | None:
         from .task_policy import is_known_action
 
         if not is_known_action(action_kind):
@@ -2425,11 +2452,11 @@ class SQLiteStore:
                 ).fetchone()[0]
                 connection.execute(
                     """INSERT INTO work_steps
-                       (id, work_item_id, position, title, action_kind, status, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)""",
+                       (id, work_item_id, position, title, action_kind, status, params_json, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)""",
                     (str(uuid4()), work_item_id, position,
                      self._bounded_text(title, self._WORK_TITLE_MAX, "Step title"),
-                     action_kind, timestamp, timestamp),
+                     action_kind, params_json, timestamp, timestamp),
                 )
         return self.get_work_item(work_item_id)
 
@@ -2651,7 +2678,7 @@ class SQLiteStore:
         with self._connection() as connection:
             row = connection.execute(
                 f"""SELECT s.id AS step_id, s.work_item_id, s.position, s.title AS step_title,
-                           s.action_kind, i.title AS item_title, i.goal, i.origin, i.priority
+                           s.action_kind, s.params_json, i.title AS item_title, i.goal, i.origin, i.priority
                     FROM work_steps s JOIN work_items i ON i.id = s.work_item_id
                     WHERE i.status = 'active' AND s.status = 'pending'
                       AND (s.action_kind IN ({kind_marks}) OR s.action_kind LIKE 'self.%')
@@ -2668,6 +2695,66 @@ class SQLiteStore:
                 connection.execute(
                     "UPDATE work_steps SET result_text = ?, executed_at = ?, updated_at = ? WHERE id = ?",
                     (result_text[:4000], timestamp, timestamp, step_id),
+                )
+
+    def get_step_result(self, step_id: str) -> dict[str, Any] | None:
+        with self._connection() as connection:
+            row = connection.execute("SELECT * FROM step_results WHERE step_id = ?", (step_id,)).fetchone()
+        return dict(row) if row else None
+
+    def record_step_outcome(
+        self, step_id: str, *, status: str, summary: str, artifact_id: str | None
+    ) -> None:
+        """Store one outcome per step. A second write for the same step is ignored."""
+
+        if status not in ("ok", "failed"):
+            raise ValueError("Unknown step outcome status.")
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    """INSERT OR IGNORE INTO step_results (step_id, status, summary, artifact_id, created_at)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (step_id, status, summary[:500], artifact_id, _now()),
+                )
+
+    def add_work_artifact(
+        self,
+        *,
+        artifact_id: str,
+        step_id: str,
+        connector_id: str,
+        action: str,
+        content_sha256: str,
+        byte_size: int,
+        file_name: str,
+        created_at: str,
+        expires_at: str,
+    ) -> None:
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    """INSERT INTO work_artifacts
+                       (id, step_id, connector_id, action, content_sha256, byte_size, file_name,
+                        created_at, expires_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (artifact_id, step_id, connector_id, action, content_sha256, byte_size, file_name,
+                     created_at, expires_at),
+                )
+
+    def list_expired_work_artifacts(self, now: str) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT id, file_name FROM work_artifacts
+                   WHERE deleted_at IS NULL AND expires_at <= ? ORDER BY expires_at LIMIT 500""",
+                (now,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_work_artifact_deleted(self, artifact_id: str, now: str) -> None:
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    "UPDATE work_artifacts SET deleted_at = ? WHERE id = ?", (now, artifact_id)
                 )
 
     def block_step(self, step_id: str) -> None:

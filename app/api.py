@@ -19,6 +19,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .channels import Channel
 from .database import SQLiteStore
 from .model_provider import ModelProvider
+from .artifacts import ArtifactStore
+from .connectors import CallableConnector, ConnectorRegistry, search_provider_connector
 from .work_cycle import WorkCycle, WorkCycleRunner
 from .model_registry import ModelCatalogUnavailable, ModelRegistry, ModelRegistryError, ModelSelectionError
 from .local_files import (
@@ -284,6 +286,7 @@ class WorkStepCreate(BaseModel):
 
     title: str = Field(min_length=1, max_length=120)
     action_kind: str = Field(min_length=1, max_length=64)
+    params: dict[str, Any] | None = None
 
 
 class WorkCycleToggle(BaseModel):
@@ -369,14 +372,53 @@ def create_app(
         research_workflow = None
     orchestrator = Orchestrator(settings, store, model_provider, research_workflow=research_workflow)
     task_runner = TaskRunner(store, orchestrator.scheduler)
-    work_cycle = WorkCycle(store, model_provider)
+    remote_channels = RemoteChannelService(settings, store, orchestrator)
+    yandex_access = yandex_access if yandex_access is not None else YandexDataAccess(settings)
+    # One read-only registry for every source. Adding a connector means registering it here.
+    connector_registry = ConnectorRegistry()
+    if search_provider is not None:
+        connector_registry.register(search_provider_connector(search_provider))
+    connector_registry.register(
+        CallableConnector(
+            "yandex-mail",
+            "Яндекс Почта (только чтение)",
+            "source",
+            {"search": lambda params: yandex_access.search_mail(params.get("query"))},
+            lambda: yandex_access.mail_enabled,
+        )
+    )
+    connector_registry.register(
+        CallableConnector(
+            "yandex-disk",
+            "Яндекс Диск (только просмотр)",
+            "source",
+            {
+                "list": lambda params: yandex_access.list_disk(params.get("path", "/")),
+                "read": lambda params: yandex_access.read_disk(params["path"]),
+            },
+            lambda: yandex_access.disk_enabled,
+        )
+    )
+    connector_registry.register(
+        CallableConnector(
+            "mailru",
+            "Mail.ru (только поиск)",
+            "source",
+            {"search": lambda params: remote_channels.search_mailru(params["query"])},
+            lambda: remote_channels.has_adapter("mailru"),
+        )
+    )
+    work_cycle = WorkCycle(
+        store,
+        model_provider,
+        connectors=connector_registry,
+        artifacts=ArtifactStore(store),
+    )
     work_cycle_runner = WorkCycleRunner(
         work_cycle,
         settings.work_cycle_interval_seconds,
         is_busy=lambda: orchestrator.scheduler.interactive_waiting,
     )
-    remote_channels = RemoteChannelService(settings, store, orchestrator)
-    yandex_access = yandex_access if yandex_access is not None else YandexDataAccess(settings)
     import_previews: PreviewTokens[PreparedPortableImport] = PreviewTokens(ttl_seconds=600, max_entries=10)
     retention_previews: PreviewTokens[dict[str, int | None]] = PreviewTokens(ttl_seconds=600, max_entries=20)
     history_deletion_previews: PreviewTokens[dict[str, Any]] = PreviewTokens(ttl_seconds=600, max_entries=20)
@@ -1073,10 +1115,16 @@ def create_app(
             raise HTTPException(status_code=404, detail="Work item not found.")
         return item
 
+    @app.get("/v1/connectors")
+    def list_connectors() -> dict[str, Any]:
+        return {"connectors": connector_registry.describe()}
+
     @app.post("/v1/work-items/{work_item_id}/steps", status_code=201)
     def add_work_step(work_item_id: str, body: WorkStepCreate) -> dict[str, Any]:
         try:
-            item = store.add_work_step(work_item_id, body.title, body.action_kind)
+            canonical = connector_registry.check_step(body.action_kind, body.params)
+            params_json = json.dumps(canonical, ensure_ascii=False) if canonical is not None else None
+            item = store.add_work_step(work_item_id, body.title, body.action_kind, params_json)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         if item is None:

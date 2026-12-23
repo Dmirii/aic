@@ -32,7 +32,13 @@ class PermissionMatrixTests(unittest.TestCase):
         # Adding a handler is a permission change: update the matrix and this set together.
         self.assertEqual(
             set(EXECUTABLE_KINDS),
-            {"draft.write_internal", "journal.write", "memory.propose"},
+            {
+                "draft.write_internal",
+                "journal.write",
+                "memory.propose",
+                "web.search",
+                "source.read_connector",
+            },
         )
 
     def test_policy_never_allows_unknown_or_self_change_actions(self) -> None:

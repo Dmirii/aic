@@ -157,7 +157,7 @@ class WorkCycleEvalTests(unittest.TestCase):
             columns = {row[1] for row in connection.execute("PRAGMA table_info(work_steps)")}
             version = connection.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()[0]
         self.assertTrue({"result_text", "executed_at"} <= columns)
-        self.assertEqual(version, "7")
+        self.assertEqual(version, "8")
 
 class WorkCycleRunnerTests(unittest.TestCase):
     def setUp(self) -> None:
