@@ -912,6 +912,7 @@ function renderWorkItem(item,taskNo){
   if(item.status==='paused')addButton('Продолжить',`/v1/work-items/${item.id}/resume`);
   if(item.status==='active')addButton('Отметить как готовую',`/v1/work-items/${item.id}/complete`);
   if(['draft','awaiting_approval','active','paused'].includes(item.status))addButton('Отменить задачу',`/v1/work-items/${item.id}/cancel`);
+  if(item.status!=='active'){const del=workEl('button',null,'Удалить навсегда');del.type='button';del.addEventListener('click',()=>{if(!confirm(`Удалить задачу «${item.title}» вместе с подзадачами и результатами? Это нельзя отменить.`))return;runWorkAction(()=>workRequest(`/v1/work-items/${item.id}`,workJsonOptions('DELETE')),()=>'Задача удалена.');});controls.appendChild(del);}
   children.appendChild(controls);
   const schedule=workEl('form','speech-row');
   const time=workEl('input');time.type='time';time.setAttribute('aria-label','Время ежедневного запуска');time.value=item.schedule_time||'09:00';

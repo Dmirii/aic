@@ -2573,6 +2573,39 @@ class SQLiteStore:
                     )
         return self.get_work_item(work_item_id) if cursor.rowcount else None
 
+    def delete_work_item(self, work_item_id: str) -> list[str] | None:
+        """Permanently delete a task with its subtasks, steps, results and approvals.
+
+        Returns the artifact file names to remove from disk, or None when the task is missing.
+        Raises ValueError while the task or any of its subtasks is running.
+        """
+        tree = """WITH RECURSIVE tree(id) AS (
+                       SELECT id FROM work_items WHERE id = ?
+                       UNION ALL
+                       SELECT w.id FROM work_items w JOIN tree t ON w.parent_id = t.id)"""
+        with self._connection() as connection:
+            with connection:
+                exists = connection.execute("SELECT 1 FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
+                if exists is None:
+                    return None
+                running = connection.execute(
+                    f"{tree} SELECT 1 FROM work_items WHERE status = 'active' AND id IN (SELECT id FROM tree) LIMIT 1",
+                    (work_item_id,),
+                ).fetchone()
+                if running is not None:
+                    raise ValueError("Сначала остановите задачу: нажмите «Пауза» или «Остановить всё».")
+                files = [
+                    row[0]
+                    for row in connection.execute(
+                        f"""{tree} SELECT a.file_name FROM work_artifacts a
+                            JOIN work_steps s ON s.id = a.step_id
+                            WHERE s.work_item_id IN (SELECT id FROM tree)""",
+                        (work_item_id,),
+                    ).fetchall()
+                ]
+                connection.execute("DELETE FROM work_items WHERE id = ?", (work_item_id,))
+        return files
+
     def authorize_step(self, work_item_id: str, step_id: str) -> dict[str, Any] | None:
         """Single policy gate for one planned step. Executes nothing."""
 
