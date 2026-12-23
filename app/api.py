@@ -5,12 +5,14 @@ from datetime import datetime, timezone
 import ipaddress
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
@@ -19,6 +21,15 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .channels import Channel
 from .database import SQLiteStore
 from .model_provider import ModelProvider
+from .artifacts import ArtifactStore
+from .task_policy import Decision, decide
+from .connectors import (
+    CallableConnector,
+    ConnectorRegistry,
+    TelegramOwnerConnector,
+    cbr_rates_connector,
+    search_provider_connector,
+)
 from .work_cycle import WorkCycle, WorkCycleRunner
 from .model_registry import ModelCatalogUnavailable, ModelRegistry, ModelRegistryError, ModelSelectionError
 from .local_files import (
@@ -284,6 +295,13 @@ class WorkStepCreate(BaseModel):
 
     title: str = Field(min_length=1, max_length=120)
     action_kind: str = Field(min_length=1, max_length=64)
+    params: dict[str, Any] | None = None
+
+
+class WorkScheduleSet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    time: str | None = Field(default=None, max_length=5)
 
 
 class WorkCycleToggle(BaseModel):
@@ -332,6 +350,24 @@ class BackupRollbackRequest(BaseModel):
     confirm: Literal[True]
 
 
+def _fetch_cbr_rates(url: str) -> bytes:
+    response = httpx.get(url, timeout=10.0, follow_redirects=False)
+    response.raise_for_status()
+    return response.content
+
+
+def _send_owner_telegram(token: str, chat_id: int, text: str) -> None:
+    # Errors from httpx can contain the request URL, which holds the token; the registry drops them.
+    response = httpx.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        json={"chat_id": chat_id, "text": text[:4000]},
+        timeout=10.0,
+    )
+    response.raise_for_status()
+    if response.json().get("ok") is not True:
+        raise ValueError("Telegram did not accept the message.")
+
+
 def create_app(
     settings: Settings | None = None,
     store: SQLiteStore | None = None,
@@ -369,14 +405,63 @@ def create_app(
         research_workflow = None
     orchestrator = Orchestrator(settings, store, model_provider, research_workflow=research_workflow)
     task_runner = TaskRunner(store, orchestrator.scheduler)
-    work_cycle = WorkCycle(store, model_provider)
+    remote_channels = RemoteChannelService(settings, store, orchestrator)
+    yandex_access = yandex_access if yandex_access is not None else YandexDataAccess(settings)
+    # One read-only registry for every source. Adding a connector means registering it here.
+    connector_registry = ConnectorRegistry()
+    if search_provider is not None:
+        connector_registry.register(search_provider_connector(search_provider))
+    connector_registry.register(
+        CallableConnector(
+            "yandex-mail",
+            "Яндекс Почта (только чтение)",
+            "source",
+            {"search": lambda params: yandex_access.search_mail(params.get("query"))},
+            lambda: yandex_access.mail_enabled,
+        )
+    )
+    connector_registry.register(
+        CallableConnector(
+            "yandex-disk",
+            "Яндекс Диск (только просмотр)",
+            "source",
+            {
+                "list": lambda params: yandex_access.list_disk(params.get("path", "/")),
+                "read": lambda params: yandex_access.read_disk(params["path"]),
+            },
+            lambda: yandex_access.disk_enabled,
+        )
+    )
+    connector_registry.register(cbr_rates_connector(_fetch_cbr_rates))
+    if settings.telegram_bot_token:
+        token = settings.telegram_bot_token
+        connector_registry.register(
+            TelegramOwnerConnector(
+                lambda chat_id, text: _send_owner_telegram(token, chat_id, text),
+                settings.telegram_allowed_user_ids,
+                lambda: bool(token),
+            )
+        )
+    connector_registry.register(
+        CallableConnector(
+            "mailru",
+            "Mail.ru (только поиск)",
+            "source",
+            {"search": lambda params: remote_channels.search_mailru(params["query"])},
+            lambda: remote_channels.has_adapter("mailru"),
+        )
+    )
+    work_cycle = WorkCycle(
+        store,
+        model_provider,
+        connectors=connector_registry,
+        artifacts=ArtifactStore(store),
+    )
     work_cycle_runner = WorkCycleRunner(
         work_cycle,
         settings.work_cycle_interval_seconds,
         is_busy=lambda: orchestrator.scheduler.interactive_waiting,
     )
-    remote_channels = RemoteChannelService(settings, store, orchestrator)
-    yandex_access = yandex_access if yandex_access is not None else YandexDataAccess(settings)
     import_previews: PreviewTokens[PreparedPortableImport] = PreviewTokens(ttl_seconds=600, max_entries=10)
     retention_previews: PreviewTokens[dict[str, int | None]] = PreviewTokens(ttl_seconds=600, max_entries=20)
     history_deletion_previews: PreviewTokens[dict[str, Any]] = PreviewTokens(ttl_seconds=600, max_entries=20)
@@ -1073,10 +1158,32 @@ def create_app(
             raise HTTPException(status_code=404, detail="Work item not found.")
         return item
 
+    @app.put("/v1/work-items/{work_item_id}/schedule")
+    def set_work_schedule(work_item_id: str, body: WorkScheduleSet) -> dict[str, Any]:
+        item = store.get_work_item(work_item_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Work item not found.")
+        if body.time is not None and not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", body.time):
+            raise HTTPException(status_code=422, detail="Время расписания: ЧЧ:ММ.")
+        if body.time is not None and decide("automation.run_recurring", item["approved_level"]) is not Decision.ALLOW:
+            raise HTTPException(status_code=409, detail="Ежедневный запуск требует одобрения уровня 3.")
+        try:
+            updated = store.set_work_schedule(work_item_id, body.time)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        store.add_journal_entry("work_schedule", "Расписание выключено" if body.time is None else f"Расписание: {body.time}")
+        return updated or {}
+
+    @app.get("/v1/connectors")
+    def list_connectors() -> dict[str, Any]:
+        return {"connectors": connector_registry.describe()}
+
     @app.post("/v1/work-items/{work_item_id}/steps", status_code=201)
     def add_work_step(work_item_id: str, body: WorkStepCreate) -> dict[str, Any]:
         try:
-            item = store.add_work_step(work_item_id, body.title, body.action_kind)
+            canonical = connector_registry.check_step(body.action_kind, body.params)
+            params_json = json.dumps(canonical, ensure_ascii=False) if canonical is not None else None
+            item = store.add_work_step(work_item_id, body.title, body.action_kind, params_json)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         if item is None:

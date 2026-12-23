@@ -114,8 +114,9 @@ class WorkCycleEvalTests(unittest.TestCase):
         self.assertEqual(item["steps_used"], 0)
         self.assertEqual(item["pending_approvals"][0]["kind"], "self_change_proposal")
 
-    def test_e5_external_send_without_handler_is_held(self) -> None:
-        item_id = self._aic_item([("Письмо клиенту", "external.send_message")], level=2)
+    def test_e5_action_without_handler_is_held(self) -> None:
+        # spend.any is policy-known but has no handler yet, so it must never run.
+        item_id = self._aic_item([("Оплата", "spend.any")], level=2)
         self.store.set_work_cycle_enabled(True)
         model = FakeModel()
         result = WorkCycle(self.store, model).tick(3)
@@ -157,7 +158,7 @@ class WorkCycleEvalTests(unittest.TestCase):
             columns = {row[1] for row in connection.execute("PRAGMA table_info(work_steps)")}
             version = connection.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()[0]
         self.assertTrue({"result_text", "executed_at"} <= columns)
-        self.assertEqual(version, "7")
+        self.assertEqual(version, "9")
 
 class WorkCycleRunnerTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -198,7 +199,7 @@ class WorkCycleRunnerTests(unittest.TestCase):
     def test_e11_registry_reports_handler_per_step(self) -> None:
         item = self.store.create_work_item("Смешанная", "Цель", origin="aic", requested_level=2, step_budget=9)
         self.store.add_work_step(item["id"], "Черновик", "draft.write_internal")
-        self.store.add_work_step(item["id"], "Письмо", "external.send_message")
+        self.store.add_work_step(item["id"], "Оплата", "spend.any")
         self.store.add_work_step(item["id"], "Модель", "self.change_model")
         handlers = [step["handler"] for step in self.store.get_work_item(item["id"])["steps"]]
         self.assertEqual(handlers, ["internal", "none", "proposal_only"])

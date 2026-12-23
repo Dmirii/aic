@@ -58,6 +58,9 @@ class RemoteChannelService:
     def enabled(self) -> bool:
         return bool(self._adapters)
 
+    def has_adapter(self, name: str) -> bool:
+        return any(adapter.name == name for adapter in self._adapters)
+
     def search_mailru(self, query: str) -> list[dict[str, str]]:
         """Run the adapter's bounded, read-only recent-message search."""
         for adapter in self._adapters:

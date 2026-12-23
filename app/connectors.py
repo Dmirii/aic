@@ -1,0 +1,322 @@
+"""Universal, read-only connector registry for owner-approved work steps.
+
+Every external source (web search, Yandex, Mail.ru, the central bank rate feed and
+future connectors) is one `Connector` with a declared capability and actions drawn
+from a fixed vocabulary. Reading actions (`search`, `list`, `read`, `rate`) belong to
+read capabilities. The single write action, `send`, exists only on `channel`
+connectors, which the policy gate (`external.send_message`, level 2) must allow, and
+`send` never accepts a free-form recipient: only IDs on the owner's allowlist.
+
+The work cycle talks only to this registry. Adding a connector means registering
+one object; the cycle and the policy gate do not change.
+
+Errors raised to callers carry a short code only. Credentials, mailbox
+addresses, paths from the host and raw exception text never leave this module.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any, Callable, Protocol
+from xml.etree import ElementTree
+
+from .search_provider import SearchRequest
+
+READ_ACTIONS: frozenset[str] = frozenset({"search", "list", "read", "rate"})
+SEND_ACTION = "send"
+ACTIONS: frozenset[str] = READ_ACTIONS | {SEND_ACTION}
+CAPABILITIES: frozenset[str] = frozenset({"web", "source", "channel"})
+CBR_RATES_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
+MAX_MESSAGE_CHARS = 1000
+MAX_QUERY_CHARS = 200
+MAX_PATH_CHARS = 300
+MAX_WEB_RESULTS = 5
+_CONNECTOR_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+_MEMORY_KEY_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+_PLACEHOLDER_RE = re.compile(r"\{[a-z][a-z0-9_]{0,39}\[[a-z][a-z0-9_]{0,39}\]\}")
+
+# Step kinds that use the registry, with the parameters each one accepts.
+STEP_KINDS_WITH_PARAMS = frozenset(
+    {"web.search", "source.read_connector", "external.send_message", "memory.task_write"}
+)
+
+
+class ConnectorUnavailable(RuntimeError):
+    """Safe failure: `code` is a fixed identifier, never a message from a provider."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class ConnectorSpec:
+    connector_id: str
+    label: str
+    capability: str  # "web" for public search, "source" for owner-approved sources
+    actions: frozenset[str]
+
+
+class Connector(Protocol):
+    spec: ConnectorSpec
+
+    def available(self) -> bool: ...
+
+    def run(self, action: str, params: dict[str, Any]) -> Any: ...
+
+
+class CallableConnector:
+    """Adapter that exposes existing readers as connectors through plain callables.
+
+    New connectors can be added without a new class: pass the handlers for the
+    actions they support and a cheap availability check.
+    """
+
+    def __init__(
+        self,
+        connector_id: str,
+        label: str,
+        capability: str,
+        handlers: dict[str, Callable[[dict[str, Any]], Any]],
+        is_available: Callable[[], bool],
+    ) -> None:
+        self.spec = ConnectorSpec(connector_id, label, capability, frozenset(handlers))
+        self._handlers = dict(handlers)
+        self._is_available = is_available
+
+    def available(self) -> bool:
+        try:
+            return bool(self._is_available())
+        except Exception:  # noqa: BLE001 - an availability probe must never break the cycle
+            return False
+
+    def run(self, action: str, params: dict[str, Any]) -> Any:
+        return self._handlers[action](params)
+
+
+class ConnectorRegistry:
+    def __init__(self) -> None:
+        self._connectors: dict[str, Connector] = {}
+
+    def register(self, connector: Connector) -> None:
+        spec = connector.spec
+        if not _CONNECTOR_ID_RE.fullmatch(spec.connector_id):
+            raise ValueError("Connector id must be a short lowercase identifier.")
+        if spec.capability not in CAPABILITIES:
+            raise ValueError("Unknown connector capability.")
+        if not spec.actions or not spec.actions <= ACTIONS:
+            raise ValueError("Connector declares an action outside the vocabulary.")
+        if (SEND_ACTION in spec.actions) != (spec.capability == "channel"):
+            raise ValueError("Only channel connectors may send, and channels only send.")
+        if spec.connector_id in self._connectors:
+            raise ValueError("Connector id is already registered.")
+        self._connectors[spec.connector_id] = connector
+
+    def has(self, connector_id: str) -> bool:
+        return connector_id in self._connectors
+
+    def describe(self) -> list[dict[str, Any]]:
+        """Owner-facing status. Availability is a live check; no secrets or hosts are shown."""
+
+        rows = []
+        for connector in self._connectors.values():
+            spec = connector.spec
+            rows.append(
+                {
+                    "connector_id": spec.connector_id,
+                    "label": spec.label,
+                    "capability": spec.capability,
+                    "actions": sorted(spec.actions),
+                    "available": connector.available(),
+                }
+            )
+        return sorted(rows, key=lambda row: row["connector_id"])
+
+    def check_step(self, action_kind: str, params: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Validate step parameters at creation time. Returns canonical params or None."""
+
+        if action_kind not in STEP_KINDS_WITH_PARAMS:
+            if params:
+                raise ValueError("This action does not accept parameters.")
+            return None
+        if not isinstance(params, dict):
+            raise ValueError("This action needs parameters.")
+        if action_kind == "web.search":
+            query = _text_param(params, "query", MAX_QUERY_CHARS)
+            return {"query": query, "max_results": _int_param(params, "max_results", 1, MAX_WEB_RESULTS, 5)}
+        if action_kind == "memory.task_write":
+            key = _text_param(params, "key", 40)
+            if not _MEMORY_KEY_RE.fullmatch(key):
+                raise ValueError("Memory key must be a short lowercase identifier.")
+            source_id = params.get("connector_id")
+            source_action = params.get("action")
+            if not isinstance(source_id, str) or source_id not in self._connectors:
+                raise ValueError("Memory source must be a registered connector.")
+            if not isinstance(source_action, str) or source_action not in self._connectors[source_id].spec.actions:
+                raise ValueError("Memory source action is not supported by the connector.")
+            return {"key": key, "connector_id": source_id, "action": source_action}
+        connector_id = params.get("connector_id")
+        action = params.get("action")
+        if not isinstance(connector_id, str) or connector_id not in self._connectors:
+            raise ValueError("Unknown connector.")
+        if not isinstance(action, str) or action not in self._connectors[connector_id].spec.actions:
+            raise ValueError("The connector does not support this action.")
+        canonical: dict[str, Any] = {"connector_id": connector_id, "action": action}
+        if action == "search":
+            canonical["query"] = _text_param(params, "query", MAX_QUERY_CHARS)
+        elif action == "read":
+            canonical["path"] = _text_param(params, "path", MAX_PATH_CHARS)
+        elif action == "rate":
+            currency = _text_param(params, "currency", 3).upper()
+            if not re.fullmatch(r"[A-Z]{3}", currency):
+                raise ValueError("Currency must be a three-letter code.")
+            canonical["currency"] = currency
+        elif action == SEND_ACTION:
+            chat_id = params.get("chat_id")
+            allowed = getattr(self._connectors[connector_id], "allowed_chat_ids", frozenset())
+            if isinstance(chat_id, bool) or not isinstance(chat_id, int) or chat_id not in allowed:
+                raise ValueError("Recipient is not on the owner's allowlist.")
+            canonical["chat_id"] = chat_id
+            template = _text_param(params, "template", MAX_MESSAGE_CHARS)
+            # Only {key[field]} placeholders are allowed; no attributes, indexes or format specs.
+            if "{" in _PLACEHOLDER_RE.sub("", template) or "}" in _PLACEHOLDER_RE.sub("", template):
+                raise ValueError("Message template may only use {key[field]} placeholders.")
+            canonical["template"] = template
+        elif "path" in params:
+            canonical["path"] = _text_param(params, "path", MAX_PATH_CHARS)
+        return canonical
+
+    def run(self, connector_id: str, action: str, params: dict[str, Any]) -> Any:
+        connector = self._connectors.get(connector_id)
+        if connector is None or action not in connector.spec.actions:
+            raise ConnectorUnavailable("connector_not_registered")
+        if not connector.available():
+            raise ConnectorUnavailable("connector_unavailable")
+        try:
+            return connector.run(action, params)
+        except ConnectorUnavailable:
+            raise
+        except Exception:  # noqa: BLE001 - provider errors stay out of the journal and the owner view
+            raise ConnectorUnavailable("connector_failed") from None
+
+    def run_web_search(self, query: str, max_results: int) -> dict[str, Any]:
+        """Fan out one public search to every available web connector.
+
+        Returns per-connector status and tagged items. Fails only if no connector answered.
+        """
+
+        web = [c for c in self._connectors.values() if c.spec.capability == "web"]
+        if not web:
+            raise ConnectorUnavailable("no_web_connector")
+        statuses: dict[str, str] = {}
+        items: list[dict[str, Any]] = []
+        for connector in web:
+            connector_id = connector.spec.connector_id
+            try:
+                payload = self.run(connector_id, "search", {"query": query, "max_results": max_results})
+            except ConnectorUnavailable as exc:
+                statuses[connector_id] = exc.code
+                continue
+            statuses[connector_id] = "ok"
+            for item in _as_items(payload):
+                items.append({**item, "connector_id": connector_id})
+        if not any(status == "ok" for status in statuses.values()):
+            raise ConnectorUnavailable("web_search_failed")
+        return {"connectors": statuses, "items": items[: MAX_WEB_RESULTS * max(1, len(web))]}
+
+
+def search_provider_connector(provider: Any) -> CallableConnector:
+    """Wrap a SearchProvider (for example SearXNG) as a web connector."""
+
+    def search(params: dict[str, Any]) -> list[dict[str, Any]]:
+        response = provider.search(SearchRequest(query=params["query"], max_results=params["max_results"]))
+        return [
+            {"title": result.title, "url": result.url, "snippet": result.snippet, "published_at": result.published_at}
+            for result in response.results
+        ]
+
+    return CallableConnector(
+        str(provider.provider_id),
+        "Веб-поиск (SearXNG)",
+        "web",
+        {"search": search},
+        lambda: bool(provider.is_available()),
+    )
+
+
+def cbr_rates_connector(fetch_xml: Callable[[str], bytes]) -> CallableConnector:
+    """Central Bank of Russia daily rates: trusted source No. 1 for currency pairs.
+
+    `fetch_xml` receives the fixed CBR URL and returns raw bytes. The parser reads
+    only the matching currency row and never follows links from the feed.
+    """
+
+    def rate(params: dict[str, Any]) -> dict[str, Any]:
+        root = ElementTree.fromstring(fetch_xml(CBR_RATES_URL))
+        for valute in root.iter("Valute"):
+            if (valute.findtext("CharCode") or "").strip().upper() != params["currency"]:
+                continue
+            nominal = int(valute.findtext("Nominal") or "1")
+            value = float((valute.findtext("Value") or "").replace(",", ".")) / nominal
+            return {
+                "currency": params["currency"],
+                "rate_rub": round(value, 4),
+                "date": root.get("Date", ""),
+                "source": "ЦБ РФ",
+            }
+        raise ValueError("Currency is not in the feed.")
+
+    return CallableConnector(
+        "cbr-rates", "Курсы ЦБ РФ (доверенный источник)", "source", {"rate": rate}, lambda: True
+    )
+
+
+class TelegramOwnerConnector:
+    """Sends text to allowlisted Telegram users only. The sender is injected for tests."""
+
+    def __init__(
+        self,
+        send_text: Callable[[int, str], None],
+        allowed_chat_ids: frozenset[int],
+        is_configured: Callable[[], bool],
+    ) -> None:
+        self.spec = ConnectorSpec("telegram-owner", "Telegram (только владелец)", "channel", frozenset({SEND_ACTION}))
+        self.allowed_chat_ids = frozenset(allowed_chat_ids)
+        self._send_text = send_text
+        self._is_configured = is_configured
+
+    def available(self) -> bool:
+        try:
+            return bool(self.allowed_chat_ids) and bool(self._is_configured())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def run(self, action: str, params: dict[str, Any]) -> Any:
+        if action != SEND_ACTION or params.get("chat_id") not in self.allowed_chat_ids:
+            raise ValueError("Recipient is not allowed.")
+        self._send_text(params["chat_id"], params["text"])
+        return {"sent": True}
+
+
+def _as_items(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    return []
+
+
+def _text_param(params: dict[str, Any], key: str, limit: int) -> str:
+    value = params.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Parameter '{key}' is required.")
+    value = value.strip()
+    if len(value) > limit or "\x00" in value:
+        raise ValueError(f"Parameter '{key}' is too long or invalid.")
+    return value
+
+
+def _int_param(params: dict[str, Any], key: str, low: int, high: int, default: int) -> int:
+    value = params.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise ValueError(f"Parameter '{key}' is out of range.")
+    return value
