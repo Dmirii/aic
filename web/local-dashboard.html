@@ -37,7 +37,7 @@ form{display:flex;gap:8px;align-items:flex-start}textarea,input,select{font:inhe
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
 .history-layout{display:grid;grid-template-columns:minmax(240px,.85fr) minmax(320px,1.15fr);gap:12px;margin-top:12px}.history-column{min-width:0;padding:12px;border:1px solid var(--line);background:#06110a}.history-row{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}.history-row button{margin-top:7px}.history-meta{color:var(--dim);font-size:.72rem}.history-excerpt{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px;color:var(--ink);font-size:.82rem}.history-viewer-messages{max-height:400px;overflow:auto;margin-top:8px;padding:8px;border:1px solid var(--line);background:#030906}.history-viewer-messages .msg{max-width:100%;white-space:pre-wrap}.history-warning{padding:10px;border-left:3px solid var(--amber);background:#291f0b;color:#f1d9ab}.danger-button{border-color:var(--danger);background:#50221d;color:#ffe5df}#load-older-chat[hidden],#history-load-older[hidden]{display:none}@media(max-width:900px){.history-layout{grid-template-columns:1fr}}
 </style>
-<style id="work-registry-style">.work-task{border-left:3px solid var(--phosphor)}.work-next{color:var(--amber);margin:6px 0}.work-subtasks{margin:10px 0 6px 18px;padding:4px 0 4px 14px;border-left:2px dashed var(--line)}.work-step{margin:8px 0;padding:8px 10px;border:1px solid var(--line);background:var(--panel)}.work-add,.work-template,.work-params{display:grid;gap:6px;margin-top:10px}.work-template{border:1px dashed var(--line);padding:10px;margin:12px 0}.work-params label{display:grid;gap:3px}.work-node{margin:6px 0}.work-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;cursor:pointer;padding:8px 10px;border:1px solid var(--line);background:var(--panel)}.work-row:focus{outline:2px solid var(--phosphor)}.work-glyph{width:1.2em;color:var(--phosphor)}.work-children[hidden]{display:none}.work-children{margin:6px 0 0 22px;padding-left:12px;border-left:1px dashed var(--line)}.work-wizard fieldset{border:1px solid var(--line);margin:10px 0;padding:10px;display:grid;gap:8px}.work-wizard legend{color:var(--amber)}.work-service{margin-top:18px;border:1px dashed var(--amber);padding:10px}.work-service summary{color:var(--amber)}.work-mode{border:1px solid var(--line);padding:12px;margin-bottom:14px;background:var(--panel)}.nav-tasks{background:var(--amber);color:#000 !important;padding:2px 8px;font-weight:700}.work-current{border:2px solid var(--amber);background:var(--panel);padding:12px;margin-bottom:14px}.work-current-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.work-current h3{margin:0;color:var(--amber)}.work-jump{border:1px solid var(--amber);padding:4px 10px;color:var(--amber);text-decoration:none}.work-current-list{display:grid;gap:8px;margin-top:10px}.work-card{display:grid;gap:4px;text-align:left;border:1px solid var(--line);border-left:6px solid var(--line);padding:10px;background:transparent;cursor:pointer}.work-card.s-active{border-left-color:var(--phosphor)}.work-card.s-paused{border-left-color:var(--amber)}.work-card.s-awaiting_approval{border-left-color:var(--amber);border-style:dashed}.work-card.s-draft{border-left-color:#777}.work-card strong{color:var(--phosphor)}.work-danger{margin-top:14px;border:1px solid #b33;padding:8px 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.work-danger button.danger{border-color:#b33;color:#f66}.work-tree-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}</style>
+<style id="work-registry-style">.work-task{border-left:3px solid var(--phosphor)}.work-next{color:var(--amber);margin:6px 0}.work-subtasks{margin:10px 0 6px 18px;padding:4px 0 4px 14px;border-left:2px dashed var(--line)}.work-step{margin:8px 0;padding:8px 10px;border:1px solid var(--line);background:var(--panel)}.work-add,.work-params{display:grid;gap:6px;margin-top:10px}.work-params label{display:grid;gap:3px}.work-node{margin:6px 0}.work-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;cursor:pointer;padding:8px 10px;border:1px solid var(--line);background:var(--panel)}.work-row:focus{outline:2px solid var(--phosphor)}.work-glyph{width:1.2em;color:var(--phosphor)}.work-children[hidden]{display:none}.work-children{margin:6px 0 0 22px;padding-left:12px;border-left:1px dashed var(--line)}.work-wizard fieldset{border:1px solid var(--line);margin:10px 0;padding:10px;display:grid;gap:8px}.work-wizard legend{color:var(--amber)}.work-service{margin-top:18px;border:1px dashed var(--amber);padding:10px}.work-service summary{color:var(--amber)}.work-mode{border:1px solid var(--line);padding:12px;margin-bottom:14px;background:var(--panel)}.nav-tasks{background:var(--amber);color:#000 !important;padding:2px 8px;font-weight:700}.work-current{border:2px solid var(--amber);background:var(--panel);padding:12px;margin-bottom:14px}.work-current-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.work-current h3{margin:0;color:var(--amber)}.work-jump{border:1px solid var(--amber);padding:4px 10px;color:var(--amber);text-decoration:none}.work-current-list{display:grid;gap:8px;margin-top:10px}.work-card{display:grid;gap:4px;text-align:left;border:1px solid var(--line);border-left:6px solid var(--line);padding:10px;background:transparent;cursor:pointer}.work-card.s-active{border-left-color:var(--phosphor)}.work-card.s-paused{border-left-color:var(--amber)}.work-card.s-awaiting_approval{border-left-color:var(--amber);border-style:dashed}.work-card.s-draft{border-left-color:#777}.work-card strong{color:var(--phosphor)}.work-danger{margin-top:14px;border:1px dashed var(--line);padding:8px 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.work-list-frame{border:1px solid var(--amber);padding:12px;margin:14px 0;background:var(--panel)}.work-list-head{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:8px}.work-list-head h3{margin:0;color:var(--amber)}.work-filter{display:flex;gap:6px;flex-wrap:wrap}.work-filter button[aria-pressed="true"]{background:var(--amber);color:#000}.work-tree-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}</style>
 </head>
 <body>
 <div class="terminal-shell">
@@ -244,10 +244,13 @@ form{display:flex;gap:8px;align-items:flex-start}textarea,input,select{font:inhe
 </form></details>
 <section class="work-current" id="work-current" aria-labelledby="work-current-title"><div class="work-current-head"><h3 id="work-current-title">Текущие задачи</h3><a class="work-jump" href="#work-items-list">Перейти к списку задач ↓</a></div><div id="work-current-summary" class="small">Загружаю…</div><div id="work-current-list" class="work-current-list"></div></section>
 <div class="work-mode" id="work-mode-card"><strong>Автоматический режим</strong><div id="work-cycle-status" class="small" aria-live="polite">Загружаю…</div><p class="small">Когда режим включён, AIC выполняет шаги задач уровня 1–2 по порядку. Глобальные задачи семьи запускает и согласует владелец.</p><div class="speech-row"><button id="work-cycle-toggle" type="button">Включить</button><button id="work-cycle-tick" type="button">Выполнить один шаг</button><button id="work-cycle-kill" type="button">Остановить всё</button></div><p class="small">«Выполнить один шаг» — разовое действие. «Остановить всё» выключает режим и ставит активные задачи на паузу.</p></div>
-<div class="work-tree-head"><h3>Мои и семейные задачи</h3><div class="speech-row"><button id="work-items-refresh" type="button">Обновить список</button><button id="work-expand-all" type="button">Раскрыть все</button><button id="work-collapse-all" type="button">Свернуть все</button></div></div>
+<section class="work-list-frame" id="work-list-frame" aria-labelledby="work-list-title">
+<div class="work-list-head"><div><h3 id="work-list-title">Список задач</h3><div id="work-list-count" class="small">Загружаю…</div></div>
+<div class="work-filter" role="group" aria-label="Фильтр задач"><button type="button" data-work-filter="open" aria-pressed="true">Открытые</button><button type="button" data-work-filter="all" aria-pressed="false">Все</button><button type="button" data-work-filter="done" aria-pressed="false">Завершённые</button></div></div>
+<div class="speech-row"><button id="work-items-refresh" type="button">Обновить список</button><button id="work-expand-all" type="button">Раскрыть все</button><button id="work-collapse-all" type="button">Свернуть все</button></div>
 <div id="work-items-list" class="task-list"></div>
+</section>
 
-<div class="work-template" hidden><strong>Пример: оповещение о курсе</strong><p class="small">Скрыт до решения владельца. Пример описан в документации.</p><div class="speech-row"><input id="work-template-chat" type="number" min="1" placeholder="ID в Telegram" aria-label="Ваш ID в Telegram"><button id="work-template-create" type="button">Создать пример</button></div></div>
 </div>
 <details class="work-service" id="service-block"><summary>Служебное: очередь фоновых процессов. Решение по ней не принято.</summary><p class="small">Это не задачи выше. Здесь фоновые служебные процессы AIC. Что с этой очередью делать — пока не решено.</p><div class="speech-row"><button id="queue-reindex" type="button">Пересобрать индекс заметок</button><button id="tasks-refresh" type="button">Обновить очередь</button></div><div id="tasks-status" class="small" aria-live="polite">Загружаю очередь…</div><div id="tasks-list" class="task-list"></div></details>
 </section><section id="connectors-panel" hidden data-connector-panel="connectors"><div class="section-heading connector-heading"><div class="section-title"><span class="section-code">02 / ВНЕШНИЕ ПОДКЛЮЧЕНИЯ</span><h2>Каналы связи</h2></div><div class="connector-toolbar"><button id="connector-filter-toggle" type="button" aria-pressed="false" aria-controls="connector-grid">Скрыть неактивные</button></div></div><p class="small">Состояние обновляется вместе со статусом AIC. Плашка показывает реальную конфигурацию и работу адаптера; токены, адреса и пароли в интерфейс не выводятся.</p><div class="connector-grid" id="connector-grid"><article class="connector-card" id="connector-mailru" data-connector="mailru" data-panel-ref="connectors" data-state="warning" hidden><div class="connector-head"><h3>Почта · Mail.ru</h3><span class="connector-mark" aria-hidden="true">@</span></div><span class="connector-state" id="connector-mailru-state">ПРОВЕРКА…</span><p class="connector-detail" id="connector-mailru-detail">Проверяю локальную конфигурацию.</p><div class="connector-foot">IMAP SSL / SMTP SSL · только текст</div></article><article class="connector-card" id="connector-telegram" data-connector="telegram" data-panel-ref="connectors" data-state="warning" hidden><div class="connector-head"><h3>Telegram</h3><span class="connector-mark" aria-hidden="true">TG</span></div><span class="connector-state" id="connector-telegram-state">ПРОВЕРКА…</span><p class="connector-detail" id="connector-telegram-detail">Проверяю локальную конфигурацию.</p><div class="connector-foot">Bot API · опрос · только разрешённые пользователи</div></article><article class="connector-card" id="connector-yandex-mail" data-connector="yandex-mail" data-panel-ref="connectors" data-state="warning" hidden><div class="connector-head"><h3>Почта · Яндекс</h3><span class="connector-mark" aria-hidden="true">@Я</span></div><span class="connector-state" id="connector-yandex-mail-state">ПРОВЕРКА…</span><p class="connector-detail" id="connector-yandex-mail-detail">Проверяю локальную конфигурацию.</p><div class="connector-foot">IMAP SSL · только чтение · без вложений</div></article><article class="connector-card" id="connector-yandex-disk" data-connector="yandex-disk" data-panel-ref="connectors" data-state="warning" hidden><div class="connector-head"><h3>Диск · Яндекс</h3><span class="connector-mark" aria-hidden="true">ЯД</span></div><span class="connector-state" id="connector-yandex-disk-state">ПРОВЕРКА…</span><p class="connector-detail" id="connector-yandex-disk-detail">Проверяю локальную конфигурацию.</p><div class="connector-foot">HTTPS WebDAV · только чтение</div></article><article class="connector-card" id="connector-websearch" data-connector="websearch" data-panel-ref="connectors" data-state="warning" hidden><div class="connector-head"><h3>Веб-поиск</h3><span class="connector-mark" aria-hidden="true">⌕</span></div><span class="connector-state" id="connector-websearch-state">ПРОВЕРКА…</span><p class="connector-detail" id="connector-websearch-detail">Проверяю выбранного поискового провайдера.</p><div class="connector-foot">SearXNG локально · Google + DuckDuckGo</div></article></div><p id="connector-filter-empty" class="small" aria-live="polite" hidden>Нет активных коннекторов. Нажмите «Показать неактивные».</p><p class="small">Локальный поиск по вашим заметкам — отдельная функция и не обращается в Интернет. Mail.ru остаётся текстовым каналом; голосовые ответы могут включаться только для Telegram.</p>
@@ -779,17 +782,29 @@ Promise.all([loadStatus(),loadTasks(),loadModelSettings(),loadProfile(),loadMemo
     });
   }
 })();
-const workKinds=[['source.read_connector','Прочитать источник (курс ЦБ, почта, диск)'],['web.search','Поиск в интернете'],['memory.task_write','Сохранить факт в память задачи'],['external.send_message','Отправить в Telegram владельцу'],['draft.write_internal','Черновик текста (внутренний)'],['journal.write','Запись в журнал'],['memory.propose','Кандидат в память (нужно подтверждение)'],['spend.any','Расход (пока не выполняется)'],['automation.run_recurring','Повтор по расписанию (уровень 3)'],['self.change_model','Смена модели (только предложение)']];
-const workParamFields={'source.read_connector':[['connector_id','Источник','connector'],['action','Действие','action'],['query','Запрос (для поиска)'],['path','Путь (для диска)'],['currency','Валюта, например USD']],'web.search':[['query','Поисковый запрос']],'memory.task_write':[['key','Имя факта, например usd_rub'],['connector_id','Откуда взять факт','connector'],['action','Действие источника','action']],'external.send_message':[['chat_id','ID получателя в Telegram'],['template','Текст сообщения, например: Курс: {usd_rub[rate_rub]} ₽']]};
-const workKindHints={'source.read_connector':'Читает данные из разрешённого источника. Сырой ответ сохраняется на 30 дней.','web.search':'Поиск по всем подключённым поисковым источникам.','memory.task_write':'Сохраняет факт из источника в память этой задачи. Текст сообщения берёт значения отсюда.','external.send_message':'Отправляет сообщение только на ID из вашего списка Telegram.','draft.write_internal':'Пишет внутренний черновик. Наружу ничего не отправляется.','journal.write':'Добавляет запись в журнал.','memory.propose':'Предлагает кандидата в память. Без вашего подтверждения он не сохраняется.','spend.any':'Расходы цикл пока не выполняет.','automation.run_recurring':'Повторы задаются кнопкой «Расписание» и требуют уровня 3.','self.change_model':'Только предложение владельцу.'};
 const workStatusLabels={draft:'Черновик',awaiting_approval:'Ждёт вашего решения',active:'Выполняется',paused:'Остановлена',completed:'Готово',cancelled:'Отменена'};
 const workStepLabels={pending:'ждёт очереди',awaiting_approval:'ждёт вашего решения',authorized:'выполнен',blocked:'не выполнен',cancelled:'отменён'};
 const workHandlerLabels={internal:'выполняет AIC',proposal_only:'только предложение',none:'нет исполнителя — не выполнится'};
 const workOriginLabels={global:'Глобальная (семья)',aic:'AIC',user:'Моя задача'};
 const workLevelLabels={1:'только черновики и заметки',2:'поиск и отправка по одобрению',3:'ежедневный запуск (нужно одобрение)'};
 let workConnectors=[];
-const workUnavailableKinds=new Set(['spend.any','automation.run_recurring']);
-function workKindOptions(select){for(const [value,label] of workKinds){const off=workUnavailableKinds.has(value);const o=workEl('option',null,off?`${label} — недоступно`:label);o.value=value;if(off)o.disabled=true;select.appendChild(o);}}
+let workStepKinds=[];
+let workCache=[];
+let workFilter='open';
+const workActionLabels={search:'Поиск',read:'Чтение',rate:'Курс',send:'Отправка'};
+function workKindTitle(kind){const k=workStepKinds.find((x)=>x.kind===kind);return k?k.title:kind;}
+function workKindHint(kind){const k=workStepKinds.find((x)=>x.kind===kind);return k?(k.reason&&!k.available?`${k.hint} ${k.reason}`:k.hint):'';}
+function workKindOptions(select){
+  for(const k of workStepKinds){
+    const o=workEl('option',null,k.available?k.title:`${k.title} — недоступно`);
+    o.value=k.kind;if(!k.available)o.disabled=true;select.appendChild(o);
+  }
+}
+function workConnectorMatches(connector,scope){
+  if(scope==='readable')return connector.capability!=='channel';
+  if(scope==='channel')return connector.capability==='channel';
+  return true;
+}
 function workEl(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=String(text);return el;}
 function workJsonOptions(method,body){return{method,headers:{'content-type':'application/json'},body:body===undefined?'':JSON.stringify(body),cache:'no-store'};}
 async function workRequest(url,options){return readJson(await fetch(url,options||{cache:'no-store'}));}
@@ -814,39 +829,78 @@ function workStepRow(step,taskNo){
   line.appendChild(workEl('span','work-glyph',workGlyphs[step.status]||'•'));
   line.appendChild(workEl('strong',null,` ${no}  ${step.title}`));
   row.appendChild(line);
-  const kind=(workKinds.find(([v])=>v===step.action_kind)||[null,step.action_kind])[1];
   const handler=step.handler==='none'?' · нет исполнителя — не выполнится':'';
-  row.appendChild(workEl('div','small',`${kind} · ${workStepLabels[step.status]||step.status}${handler}`));
+  row.appendChild(workEl('div','small',`${workKindTitle(step.action_kind)} · ${workStepLabels[step.status]||step.status}${handler}`));
   if(step.handler==='none')row.appendChild(workEl('span','architecture-badge warn','НЕТ ИСПОЛНИТЕЛЯ'));
   if(step.result_text){const details=workEl('details');details.appendChild(workEl('summary',null,'Результат'));details.appendChild(workEl('pre','small',step.result_text));row.appendChild(details);}
   return row;
 }
-function workParamInputs(kind){
+function workParamInputs(kindName){
   const wrap=workEl('div','work-params');
-  for(const [name,label,special] of workParamFields[kind]||[]){
-    const field=workEl('label','small',label);
+  const kind=workStepKinds.find((k)=>k.kind===kindName);
+  let connectorSelect=null,actionSelect=null;
+  for(const f of kind?kind.fields:[]){
+    const label=workEl('label','small',f.label+(f.required?' *':''));
+    label.dataset.field=f.name;
+    if(f.applies_to)label.dataset.appliesTo=f.applies_to.join(',');
     let input;
-    if(special==='connector'){input=workEl('select');input.appendChild(workEl('option',null,'— выберите —'));for(const c of workConnectors){const o=workEl('option',null,c.label+(c.available?'':' (не настроен)'));o.value=c.connector_id;input.appendChild(o);}}
-    else if(special==='action'){input=workEl('select');input.appendChild(workEl('option',null,'— сначала выберите источник —'));}
-    else{input=workEl('input');input.placeholder=label;input.maxLength=200;}
-    input.dataset.param=name;field.appendChild(input);wrap.appendChild(field);
+    if(f.type==='connector'){
+      input=workEl('select');
+      const ph=workEl('option',null,'— выберите —');ph.value='';input.appendChild(ph);
+      for(const c of workConnectors){
+        if(!workConnectorMatches(c,f.scope))continue;
+        const o=workEl('option',null,c.label+(c.available?'':' (не настроен)'));o.value=c.connector_id;input.appendChild(o);
+      }
+      connectorSelect=input;
+    }else if(f.type==='action'){
+      input=workEl('select');
+      const ph=workEl('option',null,'— сначала выберите источник —');ph.value='';input.appendChild(ph);
+      actionSelect=input;
+    }else if(f.type==='fixed'){
+      input=workEl('input');input.value=f.value;input.readOnly=true;
+    }else if(f.type==='number'){
+      input=workEl('input');input.type='number';
+      if(f.min!=null)input.min=String(f.min);
+      if(f.max!=null)input.max=String(f.max);
+      if(f.default!=null)input.value=String(f.default);
+    }else{
+      input=workEl('input');input.maxLength=f.max_length||200;
+    }
+    input.dataset.param=f.name;input.dataset.type=f.type;input.dataset.required=f.required?'1':'0';input.dataset.label=f.label;
+    label.appendChild(input);
+    if(f.help)label.appendChild(workEl('span','small',f.help));
+    wrap.appendChild(label);
   }
-  wrap.addEventListener('change',(event)=>{
-    const target=event.target;if(target.dataset.param!=='connector_id')return;
-    const connector=workConnectors.find((c)=>c.connector_id===target.value);
-    const action=wrap.querySelector('[data-param="action"]');if(!action)return;
-    action.replaceChildren(workEl('option',null,'— выберите —'));
-    for(const a of (connector?connector.actions:[])){const o=workEl('option',null,a);o.value=a;action.appendChild(o);}
-  });
+  const applyVisibility=()=>{
+    const action=actionSelect?actionSelect.value:'';
+    for(const el of wrap.querySelectorAll('[data-field]')){
+      const targets=el.dataset.appliesTo;
+      el.hidden=!!targets&&!targets.split(',').includes(action);
+    }
+  };
+  if(connectorSelect&&actionSelect){
+    connectorSelect.addEventListener('change',()=>{
+      const c=workConnectors.find((x)=>x.connector_id===connectorSelect.value);
+      actionSelect.replaceChildren();
+      const ph=workEl('option',null,'— выберите —');ph.value='';actionSelect.appendChild(ph);
+      for(const a of (c?c.actions:[])){const o=workEl('option',null,workActionLabels[a]||a);o.value=a;actionSelect.appendChild(o);}
+      applyVisibility();
+    });
+    actionSelect.addEventListener('change',applyVisibility);
+  }
+  applyVisibility();
   return wrap;
 }
-function collectWorkParams(kind,wrap){
-  const params={};
+function collectWorkParams(wrap){
+  const params={};const missing=[];
   for(const input of wrap.querySelectorAll('[data-param]')){
-    const value=(input.value||'').trim();if(!value||input.value==='— выберите —')continue;
-    params[input.dataset.param]=input.dataset.param==='chat_id'?Number(value):value;
+    const holder=input.parentNode;
+    if(holder&&holder.hidden)continue;
+    const raw=(input.value||'').trim();
+    if(!raw){if(input.dataset.required==='1')missing.push(input.dataset.label);continue;}
+    params[input.dataset.param]=input.dataset.type==='number'?Number(raw):raw;
   }
-  return Object.keys(params).length?params:undefined;
+  return {params:Object.keys(params).length?params:undefined,missing};
 }
 function renderWorkItem(item,taskNo){
   taskNo=taskNo||1;
@@ -880,12 +934,20 @@ function renderWorkItem(item,taskNo){
   const addForm=workEl('form','work-add');
   const titleInput=workEl('input');titleInput.placeholder='Название подзадачи';titleInput.maxLength=120;titleInput.required=true;titleInput.setAttribute('aria-label','Название подзадачи');
   const kindSelect=workEl('select');workKindOptions(kindSelect);
-  const hint=workEl('div','small',workKindHints[kindSelect.value]||'');
+  const firstReady=workStepKinds.find((k)=>k.available);if(firstReady)kindSelect.value=firstReady.kind;
+  const hint=workEl('div','small',workKindHint(kindSelect.value));
   let params=workParamInputs(kindSelect.value);
-  kindSelect.addEventListener('change',()=>{hint.textContent=workKindHints[kindSelect.value]||'';const fresh=workParamInputs(kindSelect.value);params.replaceWith(fresh);params=fresh;});
+  kindSelect.addEventListener('change',()=>{hint.textContent=workKindHint(kindSelect.value);const fresh=workParamInputs(kindSelect.value);params.replaceWith(fresh);params=fresh;});
   const submit=workEl('button',null,'Добавить подзадачу');submit.type='submit';
   addForm.appendChild(titleInput);addForm.appendChild(kindSelect);addForm.appendChild(hint);addForm.appendChild(params);addForm.appendChild(submit);
-  addForm.addEventListener('submit',(event)=>{event.preventDefault();const body={title:titleInput.value.trim(),action_kind:kindSelect.value};const p=collectWorkParams(kindSelect.value,params);if(p)body.params=p;runWorkAction(()=>workRequest(`/v1/work-items/${item.id}/steps`,workJsonOptions('POST',body)),()=>'Подзадача добавлена.');});
+  addForm.addEventListener('submit',(event)=>{
+    event.preventDefault();
+    const collected=collectWorkParams(params);
+    if(collected.missing.length){setWorkStatus(`Заполните: ${collected.missing.join(', ')}.`);return;}
+    const body={title:titleInput.value.trim(),action_kind:kindSelect.value};
+    if(collected.params)body.params=collected.params;
+    runWorkAction(()=>workRequest(`/v1/work-items/${item.id}/steps`,workJsonOptions('POST',body)),()=>'Подзадача добавлена.');
+  });
   children.appendChild(addForm);
   const controls=workEl('div','speech-row');
   const addButton=(label,url)=>{const b=workEl('button',null,label);b.type='button';b.addEventListener('click',()=>runWorkAction(()=>workRequest(url,workJsonOptions('POST')),()=>'Готово.'));controls.appendChild(b);};
@@ -905,8 +967,8 @@ function renderWorkItem(item,taskNo){
   if(item.requested_level===3)children.appendChild(schedule);
   if(item.status!=='active'){
     const danger=workEl('div','work-danger');
-    danger.appendChild(workEl('span','small','Опасная зона: удаление нельзя отменить.'));
-    const del=workEl('button',null,'Удалить навсегда');del.type='button';del.className='danger';
+    danger.appendChild(workEl('span','small','Удаление задачи нельзя отменить.'));
+    const del=workEl('button',null,'Удалить навсегда');del.type='button';
     del.addEventListener('click',()=>{if(!confirm(`Удалить задачу «${item.title}» вместе с подзадачами и результатами? Это нельзя отменить.`))return;runWorkAction(()=>workRequest(`/v1/work-items/${item.id}`,workJsonOptions('DELETE')),()=>'Задача удалена.');});
     danger.appendChild(del);children.appendChild(danger);
   }
@@ -921,16 +983,7 @@ function setAllWorkNodes(open){
     if(open)workExpanded.add(node.dataset.itemId);else workExpanded.delete(node.dataset.itemId);
   }
 }
-async function createWorkTemplate(chatId){
-  const item=await workRequest('/v1/work-items',workJsonOptions('POST',{origin:'global',title:'Оповещение о курсе валют',goal:'Каждый день в 09:00 присылать владельцу курс USD/RUB из ЦБ РФ в Telegram',requested_level:3,step_budget:10}));
-  const steps=[
-    {title:'Найти курс USD/RUB (ЦБ РФ)',action_kind:'source.read_connector',params:{connector_id:'cbr-rates',action:'rate',currency:'USD'}},
-    {title:'Сохранить курс в память задачи',action_kind:'memory.task_write',params:{key:'usd_rub',connector_id:'cbr-rates',action:'rate'}},
-    {title:'Отправить курс в Telegram',action_kind:'external.send_message',params:{connector_id:'telegram-owner',action:'send',chat_id:chatId,template:'Курс USD/RUB: {usd_rub[rate_rub]} ₽ на {usd_rub[date]} (ЦБ РФ)'}},
-  ];
-  for(const step of steps)await workRequest(`/v1/work-items/${item.id}/steps`,workJsonOptions('POST',{title:step.title,action_kind:step.action_kind,params:step.params}));
-  return item;
-}
+
 function renderWorkCurrent(fulls){
   const box=$('work-current-list'),summary=$('work-current-summary');
   if(!box||!summary)return;
@@ -966,18 +1019,38 @@ async function loadWorkItems(){
     const cycle=await workRequest('/v1/work-cycle');
     const items=await workRequest('/v1/work-items?limit=50');
     try{const found=await workRequest('/v1/connectors');workConnectors=found.connectors||[];}catch(_){workConnectors=[];}
+    try{const kinds=await workRequest('/v1/work-step-kinds');workStepKinds=kinds.kinds||[];}catch(_){workStepKinds=[];}
     const toggle=$('work-cycle-toggle');if(toggle)toggle.textContent=cycle.enabled?'Выключить':'Включить';
     setWorkStatus(cycle.enabled?`Режим включён: AIC выполняет шаги задач.${cycle.runner_running?' Проверка каждые '+cycle.interval_seconds+' с.':''}`:'Режим выключен: ничего не выполняется.');
-    list.replaceChildren();
-    if(!items.length){list.appendChild(workEl('div','entry','Задач пока нет. Создайте первую в блоке «Новая задача» ниже.'));renderWorkCurrent([]);return;}
-    let no=0;
     const fulls=[];
-    for(const item of items){no+=1;const full=await workRequest(`/v1/work-items/${item.id}`);fulls.push(full);list.appendChild(renderWorkItem(full,no));}
+    for(const item of items){fulls.push(await workRequest(`/v1/work-items/${item.id}`));}
+    workCache=fulls;
     renderWorkCurrent(fulls);
+    renderWorkList();
   }catch(error){setWorkStatus(`Не удалось загрузить задачи: ${error.message}`);}
 }
+function workFilterMatch(item){
+  const done=['completed','cancelled'].includes(item.status);
+  if(workFilter==='all')return true;
+  if(workFilter==='done')return done;
+  return !done;
+}
+function renderWorkList(){
+  const list=$('work-items-list');if(!list)return;
+  list.replaceChildren();
+  const open=workCache.filter((item)=>!['completed','cancelled'].includes(item.status));
+  const count=$('work-list-count');
+  if(count)count.textContent=`Всего: ${workCache.length} · открытых: ${open.length}`;
+  for(const b of document.querySelectorAll('[data-work-filter]'))b.setAttribute('aria-pressed',String(b.dataset.workFilter===workFilter));
+  const shown=workCache.filter(workFilterMatch);
+  if(!shown.length){
+    list.appendChild(workEl('div','entry',workCache.length?'В этом фильтре задач нет.':'Задач пока нет. Создайте первую кнопкой «+ Новая задача» выше.'));
+    return;
+  }
+  for(const item of shown)list.appendChild(renderWorkItem(item,workCache.indexOf(item)+1));
+}
 $('work-items-refresh').addEventListener('click',loadWorkItems);
-$('work-template-create').addEventListener('click',async()=>{const chat=Number($('work-template-chat').value);if(!Number.isInteger(chat)||chat<1){setWorkStatus('Укажите ваш ID в Telegram: это число из списка разрешённых.');return;}await runWorkAction(()=>createWorkTemplate(chat),()=>'Шаблон создан: отправьте задачу на одобрение, затем включите расписание.');});
+for(const b of document.querySelectorAll('[data-work-filter]'))b.addEventListener('click',()=>{workFilter=b.dataset.workFilter;renderWorkList();});
 loadWorkItems().catch((e)=>console.error(e));
 $('work-expand-all').addEventListener('click',()=>setAllWorkNodes(true));
 $('work-collapse-all').addEventListener('click',()=>setAllWorkNodes(false));

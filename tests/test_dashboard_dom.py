@@ -258,13 +258,15 @@ class WorkRegistryDashboardTests(unittest.TestCase):
             "service-block",
             "work-current",
             "work-current-list",
+            "work-list-frame",
+            "work-list-count",
         ):
             with self.subTest(id=expected):
                 self.assertIn(expected, ids)
         self.assertEqual(len(parser.ids), len(set(parser.ids)), "dashboard IDs must stay unique")
         self.assertIn("Остановить всё", page)
         self.assertIn("/v1/work-cycle/kill-switch", page)
-        self.assertNotIn("innerHTML", page[page.index("const workKinds="):page.index("$('work-items-refresh')")])
+        self.assertNotIn("innerHTML", page[page.index("const workStatusLabels="):page.index("$('work-items-refresh')")])
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is required for the dashboard DOM harness")
     def test_work_registry_dom_harness(self) -> None:
