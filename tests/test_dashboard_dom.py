@@ -256,6 +256,8 @@ class WorkRegistryDashboardTests(unittest.TestCase):
             "work-expand-all",
             "wizard-subtasks",
             "service-block",
+            "work-current",
+            "work-current-list",
         ):
             with self.subTest(id=expected):
                 self.assertIn(expected, ids)
