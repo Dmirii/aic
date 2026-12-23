@@ -994,7 +994,7 @@ function renderWorkCurrent(fulls){
     ?`Открытых задач: ${open.length}. Выполняются: ${count('active')}. На паузе: ${count('paused')}. Ждут вашего решения: ${count('awaiting_approval')}. Черновики: ${count('draft')}.`
     :'Открытых задач нет.';
   if(!open.length){
-    box.appendChild(workEl('div','entry','Создайте первую задачу в блоке «Новая задача» ниже.'));
+    box.appendChild(workEl('div','entry','Создайте первую задачу кнопкой «+ Новая задача» наверху раздела.'));
     return;
   }
   for(const item of open){
