@@ -124,7 +124,7 @@ class WorkCycleEvalTests(unittest.TestCase):
         self.assertEqual(model.calls, 0)
         self.assertEqual(self.store.get_work_item(item_id)["steps_used"], 0)
 
-    def test_e6_model_failure_blocks_one_step_and_cycle_continues(self) -> None:
+    def test_e6_model_failure_fails_one_step_and_cycle_continues(self) -> None:
         item_id = self._aic_item(
             [("Черновик", "draft.write_internal"), ("Журнал", "journal.write")]
         )
@@ -132,7 +132,7 @@ class WorkCycleEvalTests(unittest.TestCase):
         result = WorkCycle(self.store, FakeModel(fail=True)).tick(5)
         self.assertEqual(result["executed"], 1)
         statuses = [step["status"] for step in self.store.get_work_item(item_id)["steps"]]
-        self.assertEqual(statuses, ["blocked", "authorized"])
+        self.assertEqual(statuses, ["failed", "done"])
         self.assertIn("work_step_failed", self._journal_text())
 
     def test_e7_kill_switch_disables_cycle_and_pauses_active_items(self) -> None:
@@ -158,7 +158,7 @@ class WorkCycleEvalTests(unittest.TestCase):
             columns = {row[1] for row in connection.execute("PRAGMA table_info(work_steps)")}
             version = connection.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()[0]
         self.assertTrue({"result_text", "executed_at"} <= columns)
-        self.assertEqual(version, "9")
+        self.assertEqual(version, "10")
 
 class WorkCycleRunnerTests(unittest.TestCase):
     def setUp(self) -> None:

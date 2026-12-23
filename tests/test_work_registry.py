@@ -63,8 +63,10 @@ class WorkRegistryTests(unittest.TestCase):
     def test_global_goal_waits_for_owner_scope_and_budget_is_enforced(self) -> None:
         item = self._item(step_budget=2)
         self.assertEqual(item["status"], "draft")
-        self.store.add_work_step(item["id"], "Черновик", "draft.write_internal")
-        step_id = self.store.get_work_item(item["id"])["steps"][0]["id"]
+        self.store.add_work_step(item["id"], "Черновик 1", "draft.write_internal")
+        self.store.add_work_step(item["id"], "Черновик 2", "draft.write_internal")
+        self.store.add_work_step(item["id"], "Черновик 3", "draft.write_internal")
+        step_id, second_id, third_id = [step["id"] for step in self.store.get_work_item(item["id"])["steps"]]
         self.assertEqual(self.store.authorize_step(item["id"], step_id)["reason"], "item_not_active")
 
         pending = self.store.request_work_item_scope(item["id"])
@@ -74,8 +76,10 @@ class WorkRegistryTests(unittest.TestCase):
         self.assertEqual(self.store.get_work_item(item["id"])["status"], "active")
 
         self.assertEqual(self.store.authorize_step(item["id"], step_id)["decision"], "allow")
-        self.assertEqual(self.store.authorize_step(item["id"], step_id)["decision"], "allow")
-        third = self.store.authorize_step(item["id"], step_id)
+        # One step, one authorization: a second call for the same step is refused and counts nothing.
+        self.assertEqual(self.store.authorize_step(item["id"], step_id)["reason"], "step_not_pending")
+        self.assertEqual(self.store.authorize_step(item["id"], second_id)["decision"], "allow")
+        third = self.store.authorize_step(item["id"], third_id)
         self.assertEqual(third["reason"], "budget_exhausted")
         self.assertEqual(self.store.get_work_item(item["id"])["status"], "paused")
 

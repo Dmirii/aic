@@ -17,7 +17,7 @@ from .channels import Channel
 from .model_provider import validate_model_name
 
 
-_SCHEMA_VERSION = 9
+_SCHEMA_VERSION = 10
 _FTS_TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 _CREDENTIAL_KEY_RE = re.compile(
     r"(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
@@ -221,6 +221,7 @@ CREATE TABLE IF NOT EXISTS work_items (
     priority INTEGER NOT NULL DEFAULT 0 CHECK (priority BETWEEN 0 AND 9),
     step_budget INTEGER NOT NULL CHECK (step_budget BETWEEN 1 AND 200),
     steps_used INTEGER NOT NULL DEFAULT 0 CHECK (steps_used >= 0),
+    money_budget INTEGER NOT NULL DEFAULT 0 CHECK (money_budget >= 0),
     error_code TEXT,
     schedule_time TEXT,
     last_run_date TEXT,
@@ -239,8 +240,10 @@ CREATE TABLE IF NOT EXISTS work_steps (
     position INTEGER NOT NULL CHECK (position >= 1),
     title TEXT NOT NULL,
     action_kind TEXT NOT NULL,
+    params_json TEXT,
     status TEXT NOT NULL CHECK (
-        status IN ('pending', 'awaiting_approval', 'authorized', 'blocked', 'cancelled')
+        status IN ('pending', 'awaiting_approval', 'held', 'authorized', 'running',
+                   'done', 'failed', 'blocked', 'cancelled')
     ),
     result_text TEXT,
     executed_at TEXT,
@@ -444,6 +447,55 @@ class SQLiteStore:
                 connection.execute("ALTER TABLE work_steps ADD COLUMN result_text TEXT")
             if "executed_at" not in columns:
                 connection.execute("ALTER TABLE work_steps ADD COLUMN executed_at TEXT")
+        table_sql = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'work_steps'"
+        ).fetchone()
+        if table_sql is not None and "'running'" not in str(table_sql["sql"]):
+            SQLiteStore._rebuild_work_steps(connection)
+
+    @staticmethod
+    def _rebuild_work_steps(connection: sqlite3.Connection) -> None:
+        """v10: widen the step status set. Child rows are kept (foreign keys are off only here)."""
+
+        connection.execute("PRAGMA foreign_keys = OFF")
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                """CREATE TABLE work_steps_v10 (
+                    id TEXT PRIMARY KEY,
+                    work_item_id TEXT NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
+                    position INTEGER NOT NULL CHECK (position >= 1),
+                    title TEXT NOT NULL,
+                    action_kind TEXT NOT NULL,
+                    params_json TEXT,
+                    status TEXT NOT NULL CHECK (
+                        status IN ('pending', 'awaiting_approval', 'held', 'authorized', 'running',
+                                   'done', 'failed', 'blocked', 'cancelled')
+                    ),
+                    result_text TEXT,
+                    executed_at TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE (work_item_id, position)
+                )"""
+            )
+            connection.execute(
+                """INSERT INTO work_steps_v10
+                   (id, work_item_id, position, title, action_kind, params_json, status,
+                    result_text, executed_at, created_at, updated_at)
+                   SELECT id, work_item_id, position, title, action_kind, params_json, status,
+                          result_text, executed_at, created_at, updated_at FROM work_steps"""
+            )
+            connection.execute("DROP TABLE work_steps")
+            connection.execute("ALTER TABLE work_steps_v10 RENAME TO work_steps")
+            if connection.execute("PRAGMA foreign_key_check").fetchall():
+                raise RuntimeError("Work step migration failed its foreign-key integrity check.")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.execute("PRAGMA foreign_keys = ON")
 
     @staticmethod
     def _migrate_work_items(connection: sqlite3.Connection) -> None:
@@ -457,6 +509,11 @@ class SQLiteStore:
                 connection.execute("ALTER TABLE work_items ADD COLUMN schedule_time TEXT")
             if "last_run_date" not in columns:
                 connection.execute("ALTER TABLE work_items ADD COLUMN last_run_date TEXT")
+            if "money_budget" not in columns:
+                connection.execute(
+                    "ALTER TABLE work_items ADD COLUMN money_budget INTEGER NOT NULL DEFAULT 0 "
+                    "CHECK (money_budget >= 0)"
+                )
 
     @staticmethod
     def _migrate_channel_constraints(connection: sqlite3.Connection) -> None:
@@ -2393,6 +2450,7 @@ class SQLiteStore:
     _WORK_GOAL_MAX = 1000
     _WORK_SUMMARY_MAX = 300
     _WORK_BUDGET_MAX = 200
+    _WORK_MONEY_MAX = 1_000_000  # owner-set money limit for a task, in whole currency units
     _WORK_ORIGINS = ("global", "aic", "user")
     _WORK_MAX_ACTIVE_SELF = 3  # capacity limit for AIC- and user-originated active items
     _WORK_STANDING_MAX_LEVEL = 2  # AIC/user items up to this level run inside approved core scope
@@ -2414,6 +2472,7 @@ class SQLiteStore:
         step_budget: int,
         parent_id: str | None = None,
         priority: int = 0,
+        money_budget: int = 0,
     ) -> dict[str, Any]:
         if origin not in self._WORK_ORIGINS:
             raise ValueError("Unknown work origin.")
@@ -2423,6 +2482,8 @@ class SQLiteStore:
             raise ValueError(f"Step budget must be 1-{self._WORK_BUDGET_MAX}.")
         if not isinstance(priority, int) or not 0 <= priority <= 9:
             raise ValueError("Priority must be 0-9.")
+        if not isinstance(money_budget, int) or not 0 <= money_budget <= self._WORK_MONEY_MAX:
+            raise ValueError(f"Money budget must be 0-{self._WORK_MONEY_MAX}.")
         title = self._bounded_text(title, self._WORK_TITLE_MAX, "Title")
         goal = self._bounded_text(goal, self._WORK_GOAL_MAX, "Goal")
         # AIC and user items within the core scope are decided by AIC itself;
@@ -2447,10 +2508,10 @@ class SQLiteStore:
                 connection.execute(
                     """INSERT INTO work_items
                        (id, origin, parent_id, title, goal, requested_level, approved_level, status,
-                        priority, step_budget, steps_used, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)""",
+                        priority, step_budget, steps_used, money_budget, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)""",
                     (item_id, origin, parent_id, title, goal, requested_level, approved_level, status,
-                     priority, step_budget, timestamp, timestamp),
+                     priority, step_budget, money_budget, timestamp, timestamp),
                 )
         return self.get_work_item(item_id)  # type: ignore[return-value]
 
@@ -2607,82 +2668,111 @@ class SQLiteStore:
         return files
 
     def authorize_step(self, work_item_id: str, step_id: str) -> dict[str, Any] | None:
-        """Single policy gate for one planned step. Executes nothing."""
+        """Single policy gate for one planned step. Executes nothing.
 
+        The read and the write run under one write lock, so two ticks can never
+        authorize (and count) the same step twice.
+        """
+
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                result = self._authorize_step_locked(connection, work_item_id, step_id)
+                connection.commit()
+                return result
+            except Exception:
+                connection.rollback()
+                raise
+
+    def _authorize_step_locked(
+        self, connection: sqlite3.Connection, work_item_id: str, step_id: str
+    ) -> dict[str, Any] | None:
         from .task_policy import Decision, decide
 
         timestamp = _now()
-        with self._connection() as connection:
-            with connection:
-                item = connection.execute("SELECT * FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
-                step = connection.execute(
-                    "SELECT * FROM work_steps WHERE id = ? AND work_item_id = ?", (step_id, work_item_id)
-                ).fetchone()
-                if item is None or step is None:
-                    return None
-                if item["status"] != "active":
-                    return {"decision": Decision.DENY.value, "reason": "item_not_active"}
-                if item["steps_used"] >= item["step_budget"]:
-                    connection.execute(
-                        """UPDATE work_items SET status = 'paused', error_code = 'budget_exhausted',
-                               updated_at = ? WHERE id = ?""",
-                        (timestamp, work_item_id),
-                    )
-                    return {"decision": Decision.DENY.value, "reason": "budget_exhausted"}
+        item = connection.execute("SELECT * FROM work_items WHERE id = ?", (work_item_id,)).fetchone()
+        step = connection.execute(
+            "SELECT * FROM work_steps WHERE id = ? AND work_item_id = ?", (step_id, work_item_id)
+        ).fetchone()
+        if item is None or step is None:
+            return None
+        if item["status"] != "active":
+            return {"decision": Decision.DENY.value, "reason": "item_not_active"}
+        if step["status"] not in ("pending", "awaiting_approval"):
+            return {"decision": Decision.DENY.value, "reason": "step_not_pending"}
+        if item["steps_used"] >= item["step_budget"]:
+            connection.execute(
+                """UPDATE work_items SET status = 'paused', error_code = 'budget_exhausted',
+                       updated_at = ? WHERE id = ?""",
+                (timestamp, work_item_id),
+            )
+            return {"decision": Decision.DENY.value, "reason": "budget_exhausted"}
 
-                approved = connection.execute(
-                    """SELECT id FROM owner_approvals
-                       WHERE step_id = ? AND kind = 'action' AND status = 'approved' LIMIT 1""",
-                    (step_id,),
-                ).fetchone()
-                decision = decide(step["action_kind"], item["approved_level"], approved is not None)
+        approved = connection.execute(
+            """SELECT id FROM owner_approvals
+               WHERE step_id = ? AND kind = 'action' AND status = 'approved' LIMIT 1""",
+            (step_id,),
+        ).fetchone()
+        decision = decide(step["action_kind"], item["approved_level"], approved is not None)
+        reason = "outside_policy"
+        # Spending needs an owner-set money budget for the task; the default is 0.
+        if decision is Decision.ALLOW and step["action_kind"] == "spend.any" and item["money_budget"] <= 0:
+            decision = Decision.DENY
+            reason = "money_budget_required"
 
-                if decision is Decision.ALLOW:
-                    if approved is not None:
-                        connection.execute(
-                            "UPDATE owner_approvals SET status = 'consumed' WHERE id = ?", (approved["id"],)
-                        )
-                    connection.execute(
-                        "UPDATE work_items SET steps_used = steps_used + 1, updated_at = ? WHERE id = ?",
-                        (timestamp, work_item_id),
-                    )
-                    connection.execute(
-                        "UPDATE work_steps SET status = 'authorized', updated_at = ? WHERE id = ?",
-                        (timestamp, step_id),
-                    )
-                    return {"decision": decision.value}
+        if decision is Decision.ALLOW:
+            if approved is not None:
+                connection.execute(
+                    "UPDATE owner_approvals SET status = 'consumed' WHERE id = ?", (approved["id"],)
+                )
+            connection.execute(
+                "UPDATE work_items SET steps_used = steps_used + 1, updated_at = ? WHERE id = ?",
+                (timestamp, work_item_id),
+            )
+            connection.execute(
+                """UPDATE work_steps SET status = 'authorized', updated_at = ?
+                   WHERE id = ? AND status IN ('pending', 'awaiting_approval')""",
+                (timestamp, step_id),
+            )
+            return {"decision": decision.value}
 
-                if decision is Decision.DENY:
-                    connection.execute(
-                        "UPDATE work_steps SET status = 'blocked', updated_at = ? WHERE id = ?",
-                        (timestamp, step_id),
-                    )
-                    return {"decision": decision.value, "reason": "outside_policy"}
+        if decision is Decision.DENY:
+            connection.execute(
+                "UPDATE work_steps SET status = 'blocked', updated_at = ? WHERE id = ?",
+                (timestamp, step_id),
+            )
+            return {"decision": decision.value, "reason": reason}
 
-                if decision is Decision.OWNER_APPROVAL and item["approved_level"] <= 0:
-                    return {"decision": decision.value, "reason": "task_scope_required"}
+        if decision is Decision.OWNER_APPROVAL and item["approved_level"] <= 0:
+            return {"decision": decision.value, "reason": "task_scope_required"}
 
-                kind = "action" if decision is Decision.OWNER_APPROVAL else "self_change_proposal"
-                existing = connection.execute(
-                    """SELECT id FROM owner_approvals
-                       WHERE step_id = ? AND kind = ? AND status = 'pending' LIMIT 1""",
-                    (step_id, kind),
-                ).fetchone()
-                approval_id = existing["id"] if existing else str(uuid4())
-                if existing is None:
-                    connection.execute(
-                        """INSERT INTO owner_approvals
-                           (id, work_item_id, step_id, kind, requested_level, summary, status, created_at)
-                           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)""",
-                        (approval_id, work_item_id, step_id, kind, item["approved_level"],
-                         step["title"][: self._WORK_SUMMARY_MAX], timestamp),
-                    )
-                if kind == "action":
-                    connection.execute(
-                        "UPDATE work_steps SET status = 'awaiting_approval', updated_at = ? WHERE id = ?",
-                        (timestamp, step_id),
-                    )
-                return {"decision": decision.value, "approval_id": approval_id}
+        kind = "action" if decision is Decision.OWNER_APPROVAL else "self_change_proposal"
+        existing = connection.execute(
+            """SELECT id FROM owner_approvals
+               WHERE step_id = ? AND kind = ? AND status = 'pending' LIMIT 1""",
+            (step_id, kind),
+        ).fetchone()
+        approval_id = existing["id"] if existing else str(uuid4())
+        if existing is None:
+            connection.execute(
+                """INSERT INTO owner_approvals
+                   (id, work_item_id, step_id, kind, requested_level, summary, status, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)""",
+                (approval_id, work_item_id, step_id, kind, item["approved_level"],
+                 step["title"][: self._WORK_SUMMARY_MAX], timestamp),
+            )
+        if kind == "action":
+            connection.execute(
+                "UPDATE work_steps SET status = 'awaiting_approval', updated_at = ? WHERE id = ?",
+                (timestamp, step_id),
+            )
+        else:
+            # Self-change proposals wait for the owner; they are never picked up again by the cycle.
+            connection.execute(
+                "UPDATE work_steps SET status = 'held', updated_at = ? WHERE id = ?",
+                (timestamp, step_id),
+            )
+        return {"decision": decision.value, "approval_id": approval_id}
 
     # Work cycle state ------------------------------------------------------
 
@@ -2730,6 +2820,8 @@ class SQLiteStore:
         skip_step_ids: set[str],
         local_date: str | None = None,
     ) -> dict[str, Any] | None:
+        """Next step the cycle may act on: pending, already authorized, or approved by the owner."""
+
         kinds = sorted(allowed_kinds)
         if not kinds:
             return None
@@ -2745,9 +2837,14 @@ class SQLiteStore:
         with self._connection() as connection:
             row = connection.execute(
                 f"""SELECT s.id AS step_id, s.work_item_id, s.position, s.title AS step_title,
-                           s.action_kind, s.params_json, i.title AS item_title, i.goal, i.origin, i.priority
+                           s.action_kind, s.status AS step_status, s.params_json,
+                           i.title AS item_title, i.goal, i.origin, i.priority
                     FROM work_steps s JOIN work_items i ON i.id = s.work_item_id
-                    WHERE i.status = 'active' AND s.status = 'pending'
+                    WHERE i.status = 'active'
+                      AND (s.status IN ('pending', 'authorized')
+                           OR (s.status = 'awaiting_approval' AND EXISTS (
+                               SELECT 1 FROM owner_approvals a
+                               WHERE a.step_id = s.id AND a.kind = 'action' AND a.status = 'approved')))
                       AND (s.action_kind IN ({kind_marks}) OR s.action_kind LIKE 'self.%')
                       AND s.id NOT IN ({skip_marks})
                       {schedule_clause}
@@ -2755,6 +2852,103 @@ class SQLiteStore:
                 (*kinds, *skip, *schedule_args),
             ).fetchone()
         return dict(row) if row else None
+
+    def claim_step(self, step_id: str) -> bool:
+        """Move an authorized step to running. Only one caller can win this."""
+
+        with self._connection() as connection:
+            with connection:
+                cursor = connection.execute(
+                    "UPDATE work_steps SET status = 'running', updated_at = ? WHERE id = ? AND status = 'authorized'",
+                    (_now(), step_id),
+                )
+        return cursor.rowcount == 1
+
+    def complete_step(self, step_id: str, summary: str) -> None:
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    "UPDATE work_steps SET status = 'done', updated_at = ? WHERE id = ? AND status = 'running'",
+                    (timestamp, step_id),
+                )
+                connection.execute(
+                    """INSERT OR IGNORE INTO step_results (step_id, status, summary, artifact_id, created_at)
+                       VALUES (?, 'ok', ?, NULL, ?)""",
+                    (step_id, summary[:500], timestamp),
+                )
+
+    def fail_step(self, step_id: str, summary: str) -> None:
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    "UPDATE work_steps SET status = 'failed', updated_at = ? WHERE id = ? AND status IN ('running', 'authorized')",
+                    (timestamp, step_id),
+                )
+                connection.execute(
+                    """INSERT OR IGNORE INTO step_results (step_id, status, summary, artifact_id, created_at)
+                       VALUES (?, 'failed', ?, NULL, ?)""",
+                    (step_id, summary[:500], timestamp),
+                )
+
+    def complete_item_if_done(self, work_item_id: str) -> bool:
+        """A one-off task with every step done becomes completed. Scheduled tasks keep running daily."""
+
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                cursor = connection.execute(
+                    """UPDATE work_items SET status = 'completed', completed_at = ?, updated_at = ?
+                       WHERE id = ? AND status = 'active' AND schedule_time IS NULL
+                         AND EXISTS (SELECT 1 FROM work_steps WHERE work_item_id = ?)
+                         AND NOT EXISTS (SELECT 1 FROM work_steps WHERE work_item_id = ? AND status <> 'done')""",
+                    (timestamp, timestamp, work_item_id, work_item_id, work_item_id),
+                )
+        return cursor.rowcount == 1
+
+    def prior_step_results(self, work_item_id: str, position: int, limit: int = 5) -> list[dict[str, Any]]:
+        """Results of finished earlier steps of the same task, oldest first."""
+
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT title, result_text FROM work_steps
+                   WHERE work_item_id = ? AND position < ? AND status = 'done' AND result_text IS NOT NULL
+                   ORDER BY position DESC LIMIT ?""",
+                (work_item_id, position, limit),
+            ).fetchall()
+        return [dict(row) for row in reversed(rows)]
+
+    def recover_interrupted_work(self) -> int:
+        """At server start: steps left running by a stopped process are failed, never re-run.
+
+        Their task is paused so the owner decides what happens next.
+        Returns the number of recovered steps.
+        """
+
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                rows = connection.execute(
+                    "SELECT id, work_item_id FROM work_steps WHERE status = 'running'"
+                ).fetchall()
+                for row in rows:
+                    connection.execute(
+                        "UPDATE work_steps SET status = 'failed', updated_at = ? WHERE id = ?",
+                        (timestamp, row["id"]),
+                    )
+                    connection.execute(
+                        """INSERT OR IGNORE INTO step_results (step_id, status, summary, artifact_id, created_at)
+                           VALUES (?, 'failed', 'interrupted_by_restart', NULL, ?)""",
+                        (row["id"], timestamp),
+                    )
+                for item_id in {row["work_item_id"] for row in rows}:
+                    connection.execute(
+                        """UPDATE work_items SET status = 'paused', error_code = 'interrupted_by_restart',
+                               updated_at = ? WHERE id = ? AND status = 'active'""",
+                        (timestamp, item_id),
+                    )
+        return len(rows)
 
     def record_step_result(self, step_id: str, result_text: str) -> None:
         timestamp = _now()
@@ -2809,7 +3003,7 @@ class SQLiteStore:
                 )
                 connection.execute(
                     """UPDATE work_steps SET status = 'pending', updated_at = ?
-                       WHERE work_item_id = ? AND status IN ('pending', 'authorized', 'blocked')""",
+                       WHERE work_item_id = ? AND status IN ('pending', 'authorized', 'blocked', 'done', 'failed', 'held')""",
                     (timestamp, work_item_id),
                 )
         self.add_journal_entry("work_daily_run", f"Ежедневный запуск: {local_date}")
