@@ -123,7 +123,7 @@ class DailyRateTests(unittest.TestCase):
         self.assertEqual(self.sent, [(OWNER_CHAT, "Курс USD/RUB: 82.7624 ₽ на 21.12.2026")])
         memory = self.store.get_task_memory(self.item_id)
         self.assertEqual(memory["usd_rub"]["value"]["rate_rub"], 82.7624)
-        self.assertEqual([step["status"] for step in self._status()["steps"]], ["authorized"] * 3)
+        self.assertEqual([step["status"] for step in self._status()["steps"]], ["done"] * 3)
 
     def test_d3_next_day_restarts_and_same_day_does_not_repeat(self) -> None:
         self.store.set_work_schedule(self.item_id, "09:00")
@@ -174,7 +174,7 @@ class DailyRateTests(unittest.TestCase):
         self.cycle.tick(1)
         self.assertEqual(self.sent, [])
         steps = self.store.get_work_item(item["id"])["steps"]
-        self.assertEqual(steps[0]["status"], "blocked")
+        self.assertEqual(steps[0]["status"], "failed")
         with closing(sqlite3.connect(self.store.path)) as connection:
             outcome = connection.execute("SELECT status, summary FROM step_results").fetchone()
         self.assertEqual(outcome, ("failed", "memory_missing"))

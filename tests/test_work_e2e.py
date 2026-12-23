@@ -77,6 +77,8 @@ class WorkEndToEndTests(unittest.TestCase):
             ).json()
             await client.post(f"/v1/work-items/{item['id']}/steps", json={"title": "Черновик главы 1", "action_kind": "draft.write_internal"})
             await client.post(f"/v1/work-items/{item['id']}/steps", json={"title": "Запись в журнал", "action_kind": "journal.write"})
+            # No handler for publishing: this step stays pending, so the task never counts as finished.
+            await client.post(f"/v1/work-items/{item['id']}/steps", json={"title": "Публикация", "action_kind": "external.publish"})
             requested = (await client.post(f"/v1/work-items/{item['id']}/scope-request")).json()
             approval_id = requested["pending_approvals"][0]["id"]
             self.assertEqual((await client.post(f"/v1/work-approvals/{approval_id}/decision", json={"approve": True})).json()["status"], "approved")
@@ -92,7 +94,7 @@ class WorkEndToEndTests(unittest.TestCase):
             after = (await client.get(f"/v1/work-items/{item['id']}")).json()
             self.assertEqual(after["status"], "active")
             self.assertEqual(after["steps_used"], 2)
-            self.assertTrue(all(step["executed_at"] for step in after["steps"]))
+            self.assertTrue(all(step["executed_at"] for step in after["steps"][:2]))
             self.assertIn("Черновик без личных данных", after["steps"][0]["result_text"])
 
             # The draft prompt carries the task, never the owner's profile.

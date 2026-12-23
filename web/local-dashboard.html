@@ -783,7 +783,7 @@ Promise.all([loadStatus(),loadTasks(),loadModelSettings(),loadProfile(),loadMemo
   }
 })();
 const workStatusLabels={draft:'Черновик',awaiting_approval:'Ждёт вашего решения',active:'Выполняется',paused:'Остановлена',completed:'Готово',cancelled:'Отменена'};
-const workStepLabels={pending:'ждёт очереди',awaiting_approval:'ждёт вашего решения',authorized:'выполнен',blocked:'не выполнен',cancelled:'отменён'};
+const workStepLabels={pending:'ждёт очереди',awaiting_approval:'ждёт вашего решения',authorized:'разрешён, ждёт запуска',running:'выполняется',done:'выполнен',failed:'ошибка',held:'ждёт решения владельца',blocked:'не разрешён политикой',cancelled:'отменён'};
 const workHandlerLabels={internal:'выполняет AIC',proposal_only:'только предложение',none:'нет исполнителя — не выполнится'};
 const workOriginLabels={global:'Глобальная (семья)',aic:'AIC',user:'Моя задача'};
 const workLevelLabels={1:'только черновики и заметки',2:'поиск и отправка по одобрению',3:'ежедневный запуск (нужно одобрение)'};
@@ -820,7 +820,7 @@ function workNextStep(item){
   if(item.status==='completed')return'Задача завершена.';
   return'Задача отменена.';
 }
-const workGlyphs={authorized:'✓',pending:'○',blocked:'✕',awaiting_approval:'⏸',cancelled:'—'};
+const workGlyphs={done:'✓',running:'▶',authorized:'◆',pending:'○',failed:'!',held:'⏸',blocked:'✕',awaiting_approval:'⏸',cancelled:'—'};
 const workExpanded=new Set();
 function workStepRow(step,taskNo){
   const row=workEl('div','work-step');

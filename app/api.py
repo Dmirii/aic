@@ -288,6 +288,7 @@ class WorkItemCreate(BaseModel):
     step_budget: int = Field(default=10, ge=1, le=200)
     priority: int = Field(default=0, ge=0, le=9)
     parent_id: str | None = Field(default=None, max_length=64)
+    money_budget: int = Field(default=0, ge=0, le=1_000_000)
 
 
 class WorkStepCreate(BaseModel):
@@ -481,6 +482,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         store.initialize()
+        # Steps interrupted by a previous stop are failed and their tasks paused; never re-run.
+        store.recover_interrupted_work()
         local_file_reader.ensure_root()
         task_runner.start()
         work_cycle_runner.start()
@@ -1148,6 +1151,7 @@ def create_app(
                 step_budget=body.step_budget,
                 parent_id=body.parent_id,
                 priority=body.priority,
+                money_budget=body.money_budget,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
