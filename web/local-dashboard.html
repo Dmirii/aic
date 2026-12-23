@@ -37,7 +37,7 @@ form{display:flex;gap:8px;align-items:flex-start}textarea,input,select{font:inhe
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
 .history-layout{display:grid;grid-template-columns:minmax(240px,.85fr) minmax(320px,1.15fr);gap:12px;margin-top:12px}.history-column{min-width:0;padding:12px;border:1px solid var(--line);background:#06110a}.history-row{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}.history-row button{margin-top:7px}.history-meta{color:var(--dim);font-size:.72rem}.history-excerpt{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px;color:var(--ink);font-size:.82rem}.history-viewer-messages{max-height:400px;overflow:auto;margin-top:8px;padding:8px;border:1px solid var(--line);background:#030906}.history-viewer-messages .msg{max-width:100%;white-space:pre-wrap}.history-warning{padding:10px;border-left:3px solid var(--amber);background:#291f0b;color:#f1d9ab}.danger-button{border-color:var(--danger);background:#50221d;color:#ffe5df}#load-older-chat[hidden],#history-load-older[hidden]{display:none}@media(max-width:900px){.history-layout{grid-template-columns:1fr}}
 </style>
-<style id="work-registry-style">.work-task{border-left:3px solid var(--phosphor)}.work-next{color:var(--amber);margin:6px 0}.work-subtasks{margin:10px 0 6px 18px;padding:4px 0 4px 14px;border-left:2px dashed var(--line)}.work-step{margin:8px 0;padding:8px 10px;border:1px solid var(--line);background:var(--panel)}.work-add,.work-template,.work-params{display:grid;gap:6px;margin-top:10px}.work-template{border:1px dashed var(--line);padding:10px;margin:12px 0}.work-params label{display:grid;gap:3px}.work-node{margin:6px 0}.work-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;cursor:pointer;padding:8px 10px;border:1px solid var(--line);background:var(--panel)}.work-row:focus{outline:2px solid var(--phosphor)}.work-glyph{width:1.2em;color:var(--phosphor)}.work-children[hidden]{display:none}.work-children{margin:6px 0 0 22px;padding-left:12px;border-left:1px dashed var(--line)}.work-wizard fieldset{border:1px solid var(--line);margin:10px 0;padding:10px;display:grid;gap:8px}.work-wizard legend{color:var(--amber)}.work-service{margin-top:18px;border:1px dashed var(--amber);padding:10px}.work-service summary{color:var(--amber)}.work-mode{border:1px solid var(--line);padding:12px;margin-bottom:14px;background:var(--panel)}.nav-tasks{background:var(--amber);color:#000 !important;padding:2px 8px;font-weight:700}.work-current{border:2px solid var(--amber);background:var(--panel);padding:12px;margin-bottom:14px}.work-current-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.work-current h3{margin:0;color:var(--amber)}.work-jump{border:1px solid var(--amber);padding:4px 10px;color:var(--amber);text-decoration:none}.work-current-list{display:grid;gap:8px;margin-top:10px}.work-card{display:grid;gap:4px;text-align:left;border:1px solid var(--line);border-left:6px solid var(--line);padding:10px;background:transparent;cursor:pointer}.work-card.s-active{border-left-color:var(--phosphor)}.work-card.s-paused{border-left-color:var(--amber)}.work-card.s-awaiting_approval{border-left-color:var(--amber);border-style:dashed}.work-card.s-draft{border-left-color:#777}.work-card strong{color:var(--phosphor)}.work-tree-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}</style>
+<style id="work-registry-style">.work-task{border-left:3px solid var(--phosphor)}.work-next{color:var(--amber);margin:6px 0}.work-subtasks{margin:10px 0 6px 18px;padding:4px 0 4px 14px;border-left:2px dashed var(--line)}.work-step{margin:8px 0;padding:8px 10px;border:1px solid var(--line);background:var(--panel)}.work-add,.work-template,.work-params{display:grid;gap:6px;margin-top:10px}.work-template{border:1px dashed var(--line);padding:10px;margin:12px 0}.work-params label{display:grid;gap:3px}.work-node{margin:6px 0}.work-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;cursor:pointer;padding:8px 10px;border:1px solid var(--line);background:var(--panel)}.work-row:focus{outline:2px solid var(--phosphor)}.work-glyph{width:1.2em;color:var(--phosphor)}.work-children[hidden]{display:none}.work-children{margin:6px 0 0 22px;padding-left:12px;border-left:1px dashed var(--line)}.work-wizard fieldset{border:1px solid var(--line);margin:10px 0;padding:10px;display:grid;gap:8px}.work-wizard legend{color:var(--amber)}.work-service{margin-top:18px;border:1px dashed var(--amber);padding:10px}.work-service summary{color:var(--amber)}.work-mode{border:1px solid var(--line);padding:12px;margin-bottom:14px;background:var(--panel)}.nav-tasks{background:var(--amber);color:#000 !important;padding:2px 8px;font-weight:700}.work-current{border:2px solid var(--amber);background:var(--panel);padding:12px;margin-bottom:14px}.work-current-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.work-current h3{margin:0;color:var(--amber)}.work-jump{border:1px solid var(--amber);padding:4px 10px;color:var(--amber);text-decoration:none}.work-current-list{display:grid;gap:8px;margin-top:10px}.work-card{display:grid;gap:4px;text-align:left;border:1px solid var(--line);border-left:6px solid var(--line);padding:10px;background:transparent;cursor:pointer}.work-card.s-active{border-left-color:var(--phosphor)}.work-card.s-paused{border-left-color:var(--amber)}.work-card.s-awaiting_approval{border-left-color:var(--amber);border-style:dashed}.work-card.s-draft{border-left-color:#777}.work-card strong{color:var(--phosphor)}.work-danger{margin-top:14px;border:1px solid #b33;padding:8px 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.work-danger button.danger{border-color:#b33;color:#f66}.work-tree-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}</style>
 </head>
 <body>
 <div class="terminal-shell">
@@ -235,17 +235,18 @@ form{display:flex;gap:8px;align-items:flex-start}textarea,input,select{font:inhe
 </svg></div>
 <div class="architecture-level"><strong>ТЕКУЩИЙ УРОВЕНЬ: ЛОКАЛЬНЫЙ МОДУЛЬНЫЙ МОНОЛИТ · ОГРАНИЧЕННЫЙ ПИЛОТ</strong><p class="small">Локальное ядро AIC с доступом только с этого компьютера и явными политиками владельца. Это не микросервисная платформа и не автономный агент.</p><div class="architecture-legend architecture-legend-details"><span><i class="architecture-legend-dot ok"></i><span><strong>РЕАЛИЗОВАНО · ЛОКАЛЬНО</strong> — работает в локальном ядре.</span></span><span><i class="architecture-legend-dot warn"></i><span><strong>РЕАЛИЗОВАНО · ПО НАСТРОЙКЕ</strong> — код есть; включение требует настройки или действия владельца.</span></span><span><i class="architecture-legend-dot off"></i><span><strong>ВЫКЛЮЧЕНО · НЕДОСТУПНО</strong> — не настроено или адрес API недоступен.</span></span><span><i class="architecture-legend-dot planned"></i><span><strong data-architecture-status="PLANNED">В ПЛАНАХ</strong> — будущее направление; не подключено и не разрешено автоматически.</span></span></div></div><div class="architecture-grid"><div class="architecture-block"><h3>ТЕКУЩИЕ ПОДКЛЮЧЕНИЯ</h3><div id="architecture-connections"></div><div class="architecture-actions"><button id="architecture-refresh" type="button">Обновить схему</button></div><div id="architecture-status" class="small" aria-live="polite">Загружаю локальный статус…</div></div><div class="architecture-block"><h3>ЛОКАЛЬНЫЕ МОДЕЛИ · OLLAMA</h3><div id="architecture-models" class="architecture-models"></div></div></div><div class="architecture-block architecture-capabilities"><h3>ЦИКЛ АГЕНТА / ИНСТРУМЕНТЫ / ПАМЯТЬ</h3><div class="entry architecture-row"><div class="architecture-row-head"><strong>Цикл агента</strong><span class="architecture-badge off">ЦИКЛ ЗАДАЧ УРОВНЯ 1 · ВЫКЛЮЧЕН ПО УМОЛЧАНИЮ</span></div><div class="small architecture-detail">Оркестратор собирает контекст и вызывает модель по заранее заданным сценариям. Задачи AIC уровня 1 (черновики, журнал, кандидаты памяти) выполняются только после включения владельцем и через шлюз политики; шаги без внутреннего обработчика не выполняются. Произвольного цикла «ответ → инструмент → новый ответ» нет.</div></div><div class="entry architecture-row"><div class="architecture-row-head"><strong>Инструменты</strong><span class="architecture-badge off">ОБЩИЕ ИНСТРУМЕНТЫ ВЫКЛЮЧЕНЫ</span></div><div class="small architecture-detail">Общие инструменты модели запрещены PolicyGate. Отдельно владельцем настраиваются локальный поиск, чтение Яндекс, каналы связи и ручной импорт локальных файлов; это не общий цикл вызова инструментов.</div></div><div class="entry architecture-row"><div class="architecture-row-head"><strong>Краткосрочная память</strong><span class="architecture-badge ok">СЕССИЯ · ОГРАНИЧЕНИЯ</span></div><div class="small architecture-detail">SQLite хранит сообщения по каналу и сессии; модели передаётся ограниченная история сообщений. ID активной сессии хранится в локальном хранилище браузера; новая сессия не получает старые сообщения автоматически. Явная ссылка на прошлое запускает локальный поиск FTS5 и возвращает не более пяти выдержек.</div></div><div class="entry architecture-row"><div class="architecture-row-head"><strong>Долгосрочная память / файлы</strong><span class="architecture-badge warn">ВЫБОРОЧНО · ВРУЧНУЮ</span></div><div class="small architecture-detail">Автоматической памяти на файлах нет. Профиль, память и знания хранятся в SQLite. Локальный файл проходит ручной предварительный просмотр и подтверждённый импорт как черновик заметки. Яндекс Диск читается по явной команде и передаётся модели только как временный контекст; автоматически долговременной памятью не становится.</div></div></div><div class="architecture-block architecture-planned"><h3>В ПЛАНАХ · НЕ ПОДКЛЮЧЕНО</h3><div class="entry architecture-row"><div class="architecture-row-head"><strong>Навыки агента</strong><span class="architecture-badge planned" data-architecture-status="PLANNED">В ПЛАНАХ</span></div><div class="small architecture-detail">Будущий каталог skills/&lt;skill-name&gt;/SKILL.md и загрузчик навыков.</div></div><div class="entry architecture-row"><div class="architecture-row-head"><strong>Клиент и сервер MCP</strong><span class="architecture-badge planned" data-architecture-status="PLANNED">В ПЛАНАХ</span></div><div class="small architecture-detail">Только после отдельного одобрения, проверки областей доступа и политики безопасности.</div></div><div class="entry architecture-row"><div class="architecture-row-head"><strong>Глобальный координатор</strong><span class="architecture-badge planned" data-architecture-status="PLANNED">В ПЛАНАХ</span></div><div class="small architecture-detail">Будущий общий координатор для выбранной модели; сейчас не реализован.</div></div></div></section><section id="details-panel"><div class="section-heading"><span class="section-code">10 / ДЕТАЛИ AIC</span><h2>Детали работы AIC</h2></div><p class="small">Подробные сведения о текущей работе и локальном хранилище. Ссылки в статусных карточках открывают соответствующий блок.</p><div class="grid"><div class="status-card detail-block" id="activity-details"><strong>Активность AIC</strong><div id="details-activity">—</div></div><div class="status-card detail-block" id="model-request-details"><strong>Последний запрос к модели</strong><div id="details-latency">—</div></div><div class="status-card detail-block" id="storage-details"><strong>Локальное хранилище</strong><div id="details-storage">—</div><div class="small detail-links"><a href="#history-archive">Архив переписок</a><a href="#memory-panel">Очищенная память</a><a href="#knowledge-panel">Заметки базы знаний</a></div></div></div></section><section id="tasks-panel"><div class="section-heading"><span class="section-code">09 / ЗАДАЧИ</span><h2>Задачи</h2></div>
 <div class="work-registry" id="work-registry">
+<details class="work-wizard" id="work-wizard"><summary>+ Новая задача</summary>
+<p class="small">Создайте задачу, затем добавьте подзадачи в её карточке ниже.</p>
+<form id="work-item-form">
+<fieldset><legend>1. Что нужно</legend><input id="work-item-title" maxlength="120" placeholder="Название задачи" required><textarea id="work-item-goal" maxlength="1000" placeholder="Цель: что должно получиться" required></textarea></fieldset>
+<fieldset><legend>2. Кому и что разрешено</legend><select id="work-item-origin" aria-label="Кому принадлежит задача"><option value="global">Семейная — согласует владелец</option><option value="aic">AIC — AIC выбирает шаги в рамках уровня</option><option value="user">Моя задача</option></select><select id="work-item-level" aria-label="Что разрешено"><option value="1">Только черновики и заметки</option><option value="2">Поиск и отправка по одобрению</option><option value="3">Ежедневный запуск (нужно одобрение)</option></select><label class="small">Лимит шагов<input id="work-item-budget" type="number" min="1" max="200" value="10"></label></fieldset>
+<button type="submit">Создать задачу</button>
+</form></details>
 <section class="work-current" id="work-current" aria-labelledby="work-current-title"><div class="work-current-head"><h3 id="work-current-title">Текущие задачи</h3><a class="work-jump" href="#work-items-list">Перейти к списку задач ↓</a></div><div id="work-current-summary" class="small">Загружаю…</div><div id="work-current-list" class="work-current-list"></div></section>
 <div class="work-mode" id="work-mode-card"><strong>Автоматический режим</strong><div id="work-cycle-status" class="small" aria-live="polite">Загружаю…</div><p class="small">Когда режим включён, AIC выполняет шаги задач уровня 1–2 по порядку. Глобальные задачи семьи запускает и согласует владелец.</p><div class="speech-row"><button id="work-cycle-toggle" type="button">Включить</button><button id="work-cycle-tick" type="button">Выполнить один шаг</button><button id="work-cycle-kill" type="button">Остановить всё</button></div><p class="small">«Выполнить один шаг» — разовое действие. «Остановить всё» выключает режим и ставит активные задачи на паузу.</p></div>
 <div class="work-tree-head"><h3>Мои и семейные задачи</h3><div class="speech-row"><button id="work-items-refresh" type="button">Обновить список</button><button id="work-expand-all" type="button">Раскрыть все</button><button id="work-collapse-all" type="button">Свернуть все</button></div></div>
 <div id="work-items-list" class="task-list"></div>
-<details class="work-wizard" id="work-wizard" open><summary>Новая задача</summary>
-<form id="work-item-form">
-<fieldset><legend>1. Что нужно</legend><input id="work-item-title" maxlength="120" placeholder="Название задачи" required><textarea id="work-item-goal" maxlength="1000" placeholder="Цель: что должно получиться" required></textarea></fieldset>
-<fieldset><legend>2. Кому и что разрешено</legend><select id="work-item-origin" aria-label="Кому принадлежит задача"><option value="global">Семейная — согласует владелец</option><option value="aic">AIC — AIC выбирает шаги в рамках уровня</option><option value="user">Моя задача</option></select><select id="work-item-level" aria-label="Что разрешено"><option value="1">Только черновики и заметки</option><option value="2">Поиск и отправка по одобрению</option><option value="3">Ежедневный запуск (нужно одобрение)</option></select><label class="small">Лимит шагов<input id="work-item-budget" type="number" min="1" max="200" value="10"></label></fieldset>
-<fieldset><legend>3. Подзадачи</legend><div id="wizard-subtasks" class="task-list"></div><div id="wizard-subtask-form" class="work-add"></div></fieldset>
-<button type="submit">Создать задачу</button>
-</form></details>
+
 <div class="work-template" hidden><strong>Пример: оповещение о курсе</strong><p class="small">Скрыт до решения владельца. Пример описан в документации.</p><div class="speech-row"><input id="work-template-chat" type="number" min="1" placeholder="ID в Telegram" aria-label="Ваш ID в Telegram"><button id="work-template-create" type="button">Создать пример</button></div></div>
 </div>
 <details class="work-service" id="service-block"><summary>Служебное: очередь фоновых процессов. Решение по ней не принято.</summary><p class="small">Это не задачи выше. Здесь фоновые служебные процессы AIC. Что с этой очередью делать — пока не решено.</p><div class="speech-row"><button id="queue-reindex" type="button">Пересобрать индекс заметок</button><button id="tasks-refresh" type="button">Обновить очередь</button></div><div id="tasks-status" class="small" aria-live="polite">Загружаю очередь…</div><div id="tasks-list" class="task-list"></div></details>
@@ -787,6 +788,8 @@ const workHandlerLabels={internal:'выполняет AIC',proposal_only:'тол
 const workOriginLabels={global:'Глобальная (семья)',aic:'AIC',user:'Моя задача'};
 const workLevelLabels={1:'только черновики и заметки',2:'поиск и отправка по одобрению',3:'ежедневный запуск (нужно одобрение)'};
 let workConnectors=[];
+const workUnavailableKinds=new Set(['spend.any','automation.run_recurring']);
+function workKindOptions(select){for(const [value,label] of workKinds){const off=workUnavailableKinds.has(value);const o=workEl('option',null,off?`${label} — недоступно`:label);o.value=value;if(off)o.disabled=true;select.appendChild(o);}}
 function workEl(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=String(text);return el;}
 function workJsonOptions(method,body){return{method,headers:{'content-type':'application/json'},body:body===undefined?'':JSON.stringify(body),cache:'no-store'};}
 async function workRequest(url,options){return readJson(await fetch(url,options||{cache:'no-store'}));}
@@ -845,28 +848,6 @@ function collectWorkParams(kind,wrap){
   }
   return Object.keys(params).length?params:undefined;
 }
-function workSubtaskBuilder(onAdd){
-  const box=$('wizard-subtask-form');box.replaceChildren();
-  const title=workEl('input');title.placeholder='Название подзадачи';title.maxLength=120;title.setAttribute('aria-label','Название подзадачи');
-  const kind=workEl('select');for(const [value,label] of workKinds){const o=workEl('option',null,label);o.value=value;kind.appendChild(o);}
-  const hint=workEl('div','small',workKindHints[kind.value]||'');
-  let params=workParamInputs(kind.value);
-  kind.addEventListener('change',()=>{hint.textContent=workKindHints[kind.value]||'';const fresh=workParamInputs(kind.value);params.replaceWith(fresh);params=fresh;});
-  const add=workEl('button',null,'Добавить подзадачу');add.type='button';
-  add.addEventListener('click',()=>{const t=title.value.trim();if(!t){setWorkStatus('Введите название подзадачи.');return;}const body={title:t,action_kind:kind.value};const p=collectWorkParams(kind.value,params);if(p)body.params=p;onAdd(body);title.value='';});
-  box.appendChild(title);box.appendChild(kind);box.appendChild(hint);box.appendChild(params);box.appendChild(add);
-}
-let wizardSubtasks=[];
-function renderWizardSubtasks(){
-  const list=$('wizard-subtasks');list.replaceChildren();
-  if(!wizardSubtasks.length){list.appendChild(workEl('div','small','Пока нет. Добавьте подзадачи ниже или создайте задачу и добавьте их позже.'));return;}
-  wizardSubtasks.forEach((step,index)=>{
-    const row=workEl('div','work-step');row.appendChild(workEl('strong',null,`${index+1}. ${step.title}`));
-    row.appendChild(workEl('div','small',(workKinds.find(([v])=>v===step.action_kind)||[null,step.action_kind])[1]));
-    const remove=workEl('button',null,'Убрать');remove.type='button';remove.addEventListener('click',()=>{wizardSubtasks.splice(index,1);renderWizardSubtasks();});
-    row.appendChild(remove);list.appendChild(row);
-  });
-}
 function renderWorkItem(item,taskNo){
   taskNo=taskNo||1;
   const node=workEl('article','work-node');
@@ -898,7 +879,7 @@ function renderWorkItem(item,taskNo){
   for(const step of item.steps||[])children.appendChild(workStepRow(step,taskNo));
   const addForm=workEl('form','work-add');
   const titleInput=workEl('input');titleInput.placeholder='Название подзадачи';titleInput.maxLength=120;titleInput.required=true;titleInput.setAttribute('aria-label','Название подзадачи');
-  const kindSelect=workEl('select');for(const [value,label] of workKinds){const option=workEl('option',null,label);option.value=value;kindSelect.appendChild(option);}
+  const kindSelect=workEl('select');workKindOptions(kindSelect);
   const hint=workEl('div','small',workKindHints[kindSelect.value]||'');
   let params=workParamInputs(kindSelect.value);
   kindSelect.addEventListener('change',()=>{hint.textContent=workKindHints[kindSelect.value]||'';const fresh=workParamInputs(kindSelect.value);params.replaceWith(fresh);params=fresh;});
@@ -913,7 +894,6 @@ function renderWorkItem(item,taskNo){
   if(item.status==='paused')addButton('Продолжить',`/v1/work-items/${item.id}/resume`);
   if(item.status==='active')addButton('Отметить как готовую',`/v1/work-items/${item.id}/complete`);
   if(['draft','awaiting_approval','active','paused'].includes(item.status))addButton('Отменить задачу',`/v1/work-items/${item.id}/cancel`);
-  if(item.status!=='active'){const del=workEl('button',null,'Удалить навсегда');del.type='button';del.addEventListener('click',()=>{if(!confirm(`Удалить задачу «${item.title}» вместе с подзадачами и результатами? Это нельзя отменить.`))return;runWorkAction(()=>workRequest(`/v1/work-items/${item.id}`,workJsonOptions('DELETE')),()=>'Задача удалена.');});controls.appendChild(del);}
   children.appendChild(controls);
   const schedule=workEl('form','speech-row');
   const time=workEl('input');time.type='time';time.setAttribute('aria-label','Время ежедневного запуска');time.value=item.schedule_time||'09:00';
@@ -922,7 +902,14 @@ function renderWorkItem(item,taskNo){
   schedule.appendChild(time);schedule.appendChild(save);
   if(item.schedule_time){const off=workEl('button',null,'Выключить расписание');off.type='button';off.addEventListener('click',()=>runWorkAction(()=>workRequest(`/v1/work-items/${item.id}/schedule`,workJsonOptions('PUT',{time:null})),()=>'Расписание выключено.'));schedule.appendChild(off);}
   schedule.addEventListener('submit',(event)=>{event.preventDefault();runWorkAction(()=>workRequest(`/v1/work-items/${item.id}/schedule`,workJsonOptions('PUT',{time:time.value})),()=>`Расписание: ${time.value}.`);});
-  children.appendChild(schedule);
+  if(item.requested_level===3)children.appendChild(schedule);
+  if(item.status!=='active'){
+    const danger=workEl('div','work-danger');
+    danger.appendChild(workEl('span','small','Опасная зона: удаление нельзя отменить.'));
+    const del=workEl('button',null,'Удалить навсегда');del.type='button';del.className='danger';
+    del.addEventListener('click',()=>{if(!confirm(`Удалить задачу «${item.title}» вместе с подзадачами и результатами? Это нельзя отменить.`))return;runWorkAction(()=>workRequest(`/v1/work-items/${item.id}`,workJsonOptions('DELETE')),()=>'Задача удалена.');});
+    danger.appendChild(del);children.appendChild(danger);
+  }
   node.appendChild(children);
   return node;
 }
@@ -979,7 +966,6 @@ async function loadWorkItems(){
     const cycle=await workRequest('/v1/work-cycle');
     const items=await workRequest('/v1/work-items?limit=50');
     try{const found=await workRequest('/v1/connectors');workConnectors=found.connectors||[];}catch(_){workConnectors=[];}
-    if(!$('wizard-subtask-form').children.length)workSubtaskBuilder(addWizardSubtask);
     const toggle=$('work-cycle-toggle');if(toggle)toggle.textContent=cycle.enabled?'Выключить':'Включить';
     setWorkStatus(cycle.enabled?`Режим включён: AIC выполняет шаги задач.${cycle.runner_running?' Проверка каждые '+cycle.interval_seconds+' с.':''}`:'Режим выключен: ничего не выполняется.');
     list.replaceChildren();
@@ -995,17 +981,14 @@ $('work-template-create').addEventListener('click',async()=>{const chat=Number($
 loadWorkItems().catch((e)=>console.error(e));
 $('work-expand-all').addEventListener('click',()=>setAllWorkNodes(true));
 $('work-collapse-all').addEventListener('click',()=>setAllWorkNodes(false));
-function addWizardSubtask(body){wizardSubtasks.push(body);renderWizardSubtasks();}
-renderWizardSubtasks();
 $('work-item-form').addEventListener('submit',async(event)=>{
   event.preventDefault();
   const title=$('work-item-title').value.trim();
   try{
     const item=await workRequest('/v1/work-items',workJsonOptions('POST',{origin:$('work-item-origin').value,title,goal:$('work-item-goal').value.trim(),requested_level:Number($('work-item-level').value),step_budget:Number($('work-item-budget').value)}));
-    for(const step of wizardSubtasks)await workRequest(`/v1/work-items/${item.id}/steps`,workJsonOptions('POST',step));
     workExpanded.add(item.id);
-    wizardSubtasks=[];renderWizardSubtasks();
     $('work-item-form').reset();
+    $('work-wizard').open=false;
     await loadWorkItems();
     setWorkStatus(`Задача «${title}» создана. Проверьте подзадачи и нажмите «Отправить на одобрение».`);
   }catch(error){setWorkStatus(`Задача не создана: ${error.message}`);}
