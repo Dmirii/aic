@@ -171,7 +171,7 @@ class DashboardDomTests(unittest.TestCase):
         for marker in (
             "AIC · ЛОКАЛЬНЫЙ ПЕРСОНАЛЬНЫЙ ТЕРМИНАЛ",
             "06 / СОСТОЯНИЕ ЯДРА",
-            "09 / ОЧЕРЕДЬ ЗАДАЧ",
+            "09 / ЗАДАЧИ",
             "01 / ЛОКАЛЬНЫЙ ЧАТ",
             "05 / ПРОФИЛЬ ВЛАДЕЛЬЦА",
             "04 / БАЗА ЗНАНИЙ",
@@ -252,11 +252,15 @@ class WorkRegistryDashboardTests(unittest.TestCase):
             "work-cycle-kill",
             "work-items-list",
             "work-item-form",
+            "work-mode-card",
+            "work-expand-all",
+            "wizard-subtasks",
+            "service-block",
         ):
             with self.subTest(id=expected):
                 self.assertIn(expected, ids)
         self.assertEqual(len(parser.ids), len(set(parser.ids)), "dashboard IDs must stay unique")
-        self.assertIn("Аварийная остановка", page)
+        self.assertIn("Остановить всё", page)
         self.assertIn("/v1/work-cycle/kill-switch", page)
         self.assertNotIn("innerHTML", page[page.index("const workKinds="):page.index("$('work-items-refresh')")])
 

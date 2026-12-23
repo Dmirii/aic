@@ -20,6 +20,8 @@ class FakeElement {
     this.listeners = {};
     this.attributes = {};
     this.type = '';
+    this.dataset = {};
+    this.hidden = false;
   }
   get firstChild() { return this.children[0] || null; }
   appendChild(child) { this.children.push(child); return child; }
@@ -88,8 +90,10 @@ const draftCard = context.__render(draft);
 assert(draftCard.find((node) => node.textContent === 'Отправить на одобрение'), 'draft with steps must request scope');
 
 // Subtasks are visibly nested under their task and numbered as 1.1, 1.2 ...
-const nested = card.find((node) => node.className === 'work-subtasks');
+const nested = card.find((node) => node.className === 'work-children');
 assert(nested, 'subtasks must sit in a nested block under the task');
+assert(nested.hidden === false || nested.hidden === true, 'nested block must expose its collapsed state');
+assert(card.find((node) => node.className === 'work-row' && node.attributes['aria-expanded'] !== undefined), 'task row must expose aria-expanded');
 assert(text.includes('1.2  Черновик главы'), 'first subtask must be numbered 1.2 under task 1 (1.1 is the task itself)');
 assert(text.includes('1.3  Письмо клиенту'), 'second subtask must be numbered 1.3 under task 1');
 assert(text.includes('Что дальше:'), 'every task must say what happens next in plain words');
@@ -107,5 +111,7 @@ assert(context.__render(paused).text().includes('исчерпан лимит ш�
 
 const blank = { ...item, steps: [], pending_approvals: [] };
 assert(context.__render(blank).text().includes('Пока нет подзадач.'), 'empty task must say it has no subtasks');
+
+assert(card.find((node) => node.className === 'work-row'), 'task must be a clickable tree row');
 
 console.log('Work registry DOM scenarios: 7 OK');
