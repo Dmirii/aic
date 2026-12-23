@@ -286,10 +286,12 @@ class ConnectorApiTests(unittest.TestCase):
     def test_c11_api_validates_step_parameters_and_lists_connectors(self) -> None:
         async def scenario(client) -> None:
             connectors = (await client.get("/v1/connectors")).json()["connectors"]
-            self.assertEqual({c["connector_id"] for c in connectors}, {"yandex-mail", "yandex-disk", "mailru"})
+            self.assertEqual(
+                {c["connector_id"] for c in connectors}, {"yandex-mail", "yandex-disk", "mailru", "cbr-rates"}
+            )
             for row in connectors:
                 self.assertNotIn("host", str(row).lower())
-                self.assertLessEqual(set(row["actions"]), {"search", "list", "read"})
+                self.assertLessEqual(set(row["actions"]), {"search", "list", "read", "rate", "send"})
 
             item = (
                 await client.post(

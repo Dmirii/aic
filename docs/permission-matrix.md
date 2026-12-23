@@ -41,9 +41,12 @@
 | Реестр задач (API) | только loopback; удалённые клиенты получают 403 | — | да | `tests/test_work_e2e.py::test_remote_clients_cannot_reach_the_work_registry` |
 | Сквозной путь задачи | владелец одобряет область, включает цикл, останавливает | черновик получает задачу и цель, но не профиль | да | `tests/test_work_e2e.py::test_owner_runs_global_task_from_approval_to_kill_switch` |
 | Журнал цикла | только типы событий и названия шагов | — | нет | `tests/test_work_cycle.py::test_e2_approved_level_one_steps_execute_and_journal_omits_draft_text` |
-| Шаги без обработчика | не выполняются, ждут | — | нет | `tests/test_work_cycle.py::test_e5_external_send_without_handler_is_held` |
+| Шаги без обработчика | не выполняются, ждут | — | нет | `tests/test_work_cycle.py::test_e5_action_without_handler_is_held` |
 | Веб-поиск через реестр коннекторов | только зарегистрированные веб-коннекторы; ответ без содержимого страниц; сырой ответ — артефакт на 30 дней | — | по уровню задачи (уровень 2) | `tests/test_connectors.py::test_c3_search_fans_out_and_reports_each_connector` |
 | Чтение источника через реестр | только зарегистрированные коннекторы чтения (почта, диск, Mail.ru); без записи; артефакт на 30 дней | — | по уровню задачи (уровень 2) | `tests/test_connectors.py::test_c2_source_read_checks_connector_and_action` |
+| Ежедневный запуск задачи | только задача уровня 3, одобренная владельцем; выключение не требует одобрения | — | да (уровень 3) | `tests/test_daily_rates.py::test_d1_schedule_needs_level_three_approval` |
+| Курс ЦБ РФ и память задачи | только доверенный источник ЦБ РФ; факт сохраняется в памяти задачи | — | нет | `tests/test_daily_rates.py::test_d2_chain_runs_at_schedule_time_not_before` |
+| Отправка в Telegram | только ID из списка разрешённых владельца; шаблон с `{ключ[поле]}` и без других форм | — | по уровню задачи | `tests/test_daily_rates.py::test_d5_recipient_and_template_rules` |
 | Артефакты коннекторов | файлы владельца в `data/connector-artifacts` (не в `aic-files`), удаляются через 30 дней | — | нет | `tests/test_connectors.py::test_c7_expired_artifacts_are_deleted_and_marked_on_tick` |
 | Изменения самого AIC | только предложение владельцу, без выполнения | — | да | `tests/test_work_cycle.py::test_e4_self_change_is_proposed_not_executed` |
 | Внешние сообщения и публикации в рамках одобренного уровня | без поштучного подтверждения (решение владельца 2026-12-22) | — | по уровню задачи | `tests/test_work_registry.py::test_external_send_runs_inside_approved_scope` |

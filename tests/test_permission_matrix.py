@@ -38,6 +38,8 @@ class PermissionMatrixTests(unittest.TestCase):
                 "memory.propose",
                 "web.search",
                 "source.read_connector",
+                "memory.task_write",
+                "external.send_message",
             },
         )
 

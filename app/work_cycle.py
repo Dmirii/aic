@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
+from datetime import datetime
 from typing import Any, Callable
 
 from .artifacts import ArtifactStore
-from .connectors import ConnectorRegistry, ConnectorUnavailable
+from .connectors import _PLACEHOLDER_RE, ConnectorRegistry, ConnectorUnavailable
 from .database import SQLiteStore
 from .task_policy import EXECUTABLE_KINDS, Decision
 
@@ -40,9 +42,12 @@ class WorkCycle:
         model: Any,
         connectors: ConnectorRegistry | None = None,
         artifacts: ArtifactStore | None = None,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         self.store = store
         self.model = model
+        # Owner's local clock: "09:00" in a schedule means 09:00 on this machine.
+        self.clock = clock or (lambda: datetime.now().astimezone())
         self.connectors = connectors if connectors is not None else ConnectorRegistry()
         self.artifacts = artifacts if artifacts is not None else ArtifactStore(store)
 
@@ -53,12 +58,15 @@ class WorkCycle:
             self.artifacts.purge_expired()
         except Exception:  # noqa: BLE001 - cleanup failure must not stop the cycle
             logger.warning("Connector artifact cleanup failed; it will retry on the next tick.")
+        self._start_due_daily_runs()
         max_steps = max(1, min(int(max_steps), MAX_TICK_STEPS))
         executed: list[dict[str, str]] = []
         held = 0
         skipped: set[str] = set()
         for _ in range(max_steps):
-            candidate = self.store.next_pending_step(EXECUTABLE_KINDS, skipped)
+            candidate = self.store.next_pending_step(
+                EXECUTABLE_KINDS, skipped, self.clock().date().isoformat()
+            )
             if candidate is None:
                 break
             step_id = candidate["step_id"]
@@ -133,7 +141,35 @@ class WorkCycle:
             return self._keep_connector_result(
                 candidate, params["connector_id"], params["action"], payload, "Чтение источника"
             )
+        if kind == "memory.task_write":
+            params = _load_params(candidate)
+            row = self.store.latest_artifact(candidate["work_item_id"], params["connector_id"], params["action"])
+            if row is None:
+                raise ConnectorUnavailable("source_missing")
+            payload = self._read_artifact(row)
+            self.store.upsert_task_memory(candidate["work_item_id"], params["key"], json.dumps(payload, ensure_ascii=False), row["id"])
+            return f"Сохранено в памяти задачи: {params['key']}"
+        if kind == "external.send_message":
+            params = _load_params(candidate)
+            memory = self.store.get_task_memory(candidate["work_item_id"])
+            try:
+                text = _PLACEHOLDER_RE.sub(lambda m: _memory_text(memory, m.group(0)), params["template"])
+            except KeyError:
+                raise ConnectorUnavailable("memory_missing") from None
+            self.connectors.run(params["connector_id"], params["action"], {"chat_id": params["chat_id"], "text": text})
+            return "Отправлено владельцу в Telegram"
         raise ValueError("No handler for this action kind.")
+
+    def _read_artifact(self, row: dict[str, Any]) -> Any:
+        from pathlib import Path
+
+        path = self.artifacts.root / Path(row["file_name"]).name
+        return json.loads(path.read_text(encoding="utf-8"))["result"]
+
+    def _start_due_daily_runs(self) -> None:
+        now = self.clock()
+        for item in self.store.due_daily_items(now.strftime("%H:%M"), now.date().isoformat()):
+            self.store.start_daily_run(item["id"], now.date().isoformat())
 
     def _keep_connector_result(
         self, candidate: dict[str, Any], connector_id: str, action: str, payload: Any, prefix: str
@@ -151,6 +187,12 @@ class WorkCycle:
 
     def _journal(self, event_type: str, summary: str) -> None:
         self.store.add_journal_entry(event_type, summary)
+
+
+def _memory_text(memory: dict[str, dict[str, Any]], placeholder: str) -> str:
+    key, field = re.fullmatch(r"\{([a-z0-9_]+)\[([a-z0-9_]+)\]\}", placeholder).groups()
+    value = memory[key]["value"][field]  # KeyError means the fact was never saved
+    return str(value)
 
 
 def _load_params(candidate: dict[str, Any]) -> dict[str, Any]:

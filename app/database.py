@@ -17,7 +17,7 @@ from .channels import Channel
 from .model_provider import validate_model_name
 
 
-_SCHEMA_VERSION = 8
+_SCHEMA_VERSION = 9
 _FTS_TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 _CREDENTIAL_KEY_RE = re.compile(
     r"(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
@@ -222,6 +222,8 @@ CREATE TABLE IF NOT EXISTS work_items (
     step_budget INTEGER NOT NULL CHECK (step_budget BETWEEN 1 AND 200),
     steps_used INTEGER NOT NULL DEFAULT 0 CHECK (steps_used >= 0),
     error_code TEXT,
+    schedule_time TEXT,
+    last_run_date TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     completed_at TEXT
@@ -253,6 +255,15 @@ CREATE TABLE IF NOT EXISTS step_results (
     summary TEXT NOT NULL,
     artifact_id TEXT,
     created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS task_memory (
+    work_item_id TEXT NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    artifact_id TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (work_item_id, key)
 );
 
 CREATE TABLE IF NOT EXISTS work_artifacts (
@@ -435,6 +446,19 @@ class SQLiteStore:
                 connection.execute("ALTER TABLE work_steps ADD COLUMN executed_at TEXT")
 
     @staticmethod
+    def _migrate_work_items(connection: sqlite3.Connection) -> None:
+        """Additive v9 migration: daily schedule columns on work items."""
+
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(work_items)").fetchall()}
+        if not columns:
+            return
+        with connection:
+            if "schedule_time" not in columns:
+                connection.execute("ALTER TABLE work_items ADD COLUMN schedule_time TEXT")
+            if "last_run_date" not in columns:
+                connection.execute("ALTER TABLE work_items ADD COLUMN last_run_date TEXT")
+
+    @staticmethod
     def _migrate_channel_constraints(connection: sqlite3.Connection) -> None:
         """Add the Mail.ru conversation channel without dropping old chat history."""
         row = connection.execute(
@@ -561,6 +585,7 @@ class SQLiteStore:
             connection.executescript(_SCHEMA)
             self._migrate_channel_constraints(connection)
             self._migrate_work_steps(connection)
+            self._migrate_work_items(connection)
             self._ensure_message_fts(connection, rebuild=current_version < _SCHEMA_VERSION)
             with connection:
                 connection.execute(
@@ -2667,7 +2692,10 @@ class SQLiteStore:
         return {"paused_items": cursor.rowcount}
 
     def next_pending_step(
-        self, allowed_kinds: frozenset[str] | set[str], skip_step_ids: set[str]
+        self,
+        allowed_kinds: frozenset[str] | set[str],
+        skip_step_ids: set[str],
+        local_date: str | None = None,
     ) -> dict[str, Any] | None:
         kinds = sorted(allowed_kinds)
         if not kinds:
@@ -2675,6 +2703,12 @@ class SQLiteStore:
         kind_marks = ",".join("?" for _ in kinds)
         skip = sorted(skip_step_ids)
         skip_marks = ",".join("?" for _ in skip) or "''"
+        # A scheduled item runs its steps only during its daily run (started on its day).
+        schedule_clause = ""
+        schedule_args: tuple[str, ...] = ()
+        if local_date is not None:
+            schedule_clause = "AND (i.schedule_time IS NULL OR i.last_run_date = ?)"
+            schedule_args = (local_date,)
         with self._connection() as connection:
             row = connection.execute(
                 f"""SELECT s.id AS step_id, s.work_item_id, s.position, s.title AS step_title,
@@ -2683,8 +2717,9 @@ class SQLiteStore:
                     WHERE i.status = 'active' AND s.status = 'pending'
                       AND (s.action_kind IN ({kind_marks}) OR s.action_kind LIKE 'self.%')
                       AND s.id NOT IN ({skip_marks})
+                      {schedule_clause}
                     ORDER BY i.priority DESC, i.created_at, s.position LIMIT 1""",
-                (*kinds, *skip),
+                (*kinds, *skip, *schedule_args),
             ).fetchone()
         return dict(row) if row else None
 
@@ -2696,6 +2731,88 @@ class SQLiteStore:
                     "UPDATE work_steps SET result_text = ?, executed_at = ?, updated_at = ? WHERE id = ?",
                     (result_text[:4000], timestamp, timestamp, step_id),
                 )
+
+    # Daily schedule and task memory --------------------------------------
+
+    def set_work_schedule(self, work_item_id: str, schedule_time: str | None) -> dict[str, Any] | None:
+        """Set or clear a daily start time. The caller checks the policy level first."""
+
+        if schedule_time is not None and not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", schedule_time):
+            raise ValueError("Schedule time must be HH:MM.")
+        with self._connection() as connection:
+            with connection:
+                cursor = connection.execute(
+                    "UPDATE work_items SET schedule_time = ?, updated_at = ? WHERE id = ?",
+                    (schedule_time, _now(), work_item_id),
+                )
+                if cursor.rowcount == 0:
+                    return None
+        return self.get_work_item(work_item_id)
+
+    def due_daily_items(self, local_hhmm: str, local_date: str) -> list[dict[str, Any]]:
+        """Items whose daily run is due today. Owner pauses are never restarted."""
+
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT id FROM work_items
+                   WHERE schedule_time IS NOT NULL AND schedule_time <= ?
+                     AND (last_run_date IS NULL OR last_run_date <> ?)
+                     AND (status = 'active' OR (status = 'paused' AND error_code = 'budget_exhausted'))
+                   ORDER BY schedule_time, created_at""",
+                (local_hhmm, local_date),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def start_daily_run(self, work_item_id: str, local_date: str) -> None:
+        """Start one daily run: reset the step budget and make every step pending again."""
+
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    """UPDATE work_items SET status = 'active', error_code = NULL, steps_used = 0,
+                           last_run_date = ?, updated_at = ? WHERE id = ?""",
+                    (local_date, timestamp, work_item_id),
+                )
+                connection.execute(
+                    """UPDATE work_steps SET status = 'pending', updated_at = ?
+                       WHERE work_item_id = ? AND status IN ('pending', 'authorized', 'blocked')""",
+                    (timestamp, work_item_id),
+                )
+        self.add_journal_entry("work_daily_run", f"Ежедневный запуск: {local_date}")
+
+    def upsert_task_memory(self, work_item_id: str, key: str, value_json: str, artifact_id: str | None) -> None:
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    """INSERT INTO task_memory (work_item_id, key, value_json, artifact_id, updated_at)
+                       VALUES (?, ?, ?, ?, ?)
+                       ON CONFLICT(work_item_id, key) DO UPDATE SET
+                           value_json = excluded.value_json, artifact_id = excluded.artifact_id,
+                           updated_at = excluded.updated_at""",
+                    (work_item_id, key, value_json, artifact_id, _now()),
+                )
+
+    def get_task_memory(self, work_item_id: str) -> dict[str, dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT key, value_json, artifact_id, updated_at FROM task_memory WHERE work_item_id = ?",
+                (work_item_id,),
+            ).fetchall()
+        return {
+            row["key"]: {"value": json.loads(row["value_json"]), "artifact_id": row["artifact_id"], "updated_at": row["updated_at"]}
+            for row in rows
+        }
+
+    def latest_artifact(self, work_item_id: str, connector_id: str, action: str) -> dict[str, Any] | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                """SELECT a.id, a.file_name FROM work_artifacts a JOIN work_steps s ON s.id = a.step_id
+                   WHERE s.work_item_id = ? AND a.connector_id = ? AND a.action = ? AND a.deleted_at IS NULL
+                   ORDER BY a.created_at DESC LIMIT 1""",
+                (work_item_id, connector_id, action),
+            ).fetchone()
+        return dict(row) if row else None
 
     def get_step_result(self, step_id: str) -> dict[str, Any] | None:
         with self._connection() as connection:

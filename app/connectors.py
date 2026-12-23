@@ -1,9 +1,11 @@
 """Universal, read-only connector registry for owner-approved work steps.
 
-Every external source (web search, Yandex, Mail.ru and future connectors) is one
-`Connector` with a declared capability and actions drawn from a fixed read-only
-vocabulary: `search`, `list`, `read`. There is no write vocabulary, so a connector
-cannot declare sending or publishing. Those need their own policy decision.
+Every external source (web search, Yandex, Mail.ru, the central bank rate feed and
+future connectors) is one `Connector` with a declared capability and actions drawn
+from a fixed vocabulary. Reading actions (`search`, `list`, `read`, `rate`) belong to
+read capabilities. The single write action, `send`, exists only on `channel`
+connectors, which the policy gate (`external.send_message`, level 2) must allow, and
+`send` never accepts a free-form recipient: only IDs on the owner's allowlist.
 
 The work cycle talks only to this registry. Adding a connector means registering
 one object; the cycle and the policy gate do not change.
@@ -17,18 +19,27 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
+from xml.etree import ElementTree
 
 from .search_provider import SearchRequest
 
-ACTIONS: frozenset[str] = frozenset({"search", "list", "read"})
-CAPABILITIES: frozenset[str] = frozenset({"web", "source"})
+READ_ACTIONS: frozenset[str] = frozenset({"search", "list", "read", "rate"})
+SEND_ACTION = "send"
+ACTIONS: frozenset[str] = READ_ACTIONS | {SEND_ACTION}
+CAPABILITIES: frozenset[str] = frozenset({"web", "source", "channel"})
+CBR_RATES_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
+MAX_MESSAGE_CHARS = 1000
 MAX_QUERY_CHARS = 200
 MAX_PATH_CHARS = 300
 MAX_WEB_RESULTS = 5
 _CONNECTOR_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+_MEMORY_KEY_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+_PLACEHOLDER_RE = re.compile(r"\{[a-z][a-z0-9_]{0,39}\[[a-z][a-z0-9_]{0,39}\]\}")
 
 # Step kinds that use the registry, with the parameters each one accepts.
-STEP_KINDS_WITH_PARAMS = frozenset({"web.search", "source.read_connector"})
+STEP_KINDS_WITH_PARAMS = frozenset(
+    {"web.search", "source.read_connector", "external.send_message", "memory.task_write"}
+)
 
 
 class ConnectorUnavailable(RuntimeError):
@@ -95,7 +106,9 @@ class ConnectorRegistry:
         if spec.capability not in CAPABILITIES:
             raise ValueError("Unknown connector capability.")
         if not spec.actions or not spec.actions <= ACTIONS:
-            raise ValueError("Connector declares an action outside the read-only vocabulary.")
+            raise ValueError("Connector declares an action outside the vocabulary.")
+        if (SEND_ACTION in spec.actions) != (spec.capability == "channel"):
+            raise ValueError("Only channel connectors may send, and channels only send.")
         if spec.connector_id in self._connectors:
             raise ValueError("Connector id is already registered.")
         self._connectors[spec.connector_id] = connector
@@ -132,6 +145,17 @@ class ConnectorRegistry:
         if action_kind == "web.search":
             query = _text_param(params, "query", MAX_QUERY_CHARS)
             return {"query": query, "max_results": _int_param(params, "max_results", 1, MAX_WEB_RESULTS, 5)}
+        if action_kind == "memory.task_write":
+            key = _text_param(params, "key", 40)
+            if not _MEMORY_KEY_RE.fullmatch(key):
+                raise ValueError("Memory key must be a short lowercase identifier.")
+            source_id = params.get("connector_id")
+            source_action = params.get("action")
+            if not isinstance(source_id, str) or source_id not in self._connectors:
+                raise ValueError("Memory source must be a registered connector.")
+            if not isinstance(source_action, str) or source_action not in self._connectors[source_id].spec.actions:
+                raise ValueError("Memory source action is not supported by the connector.")
+            return {"key": key, "connector_id": source_id, "action": source_action}
         connector_id = params.get("connector_id")
         action = params.get("action")
         if not isinstance(connector_id, str) or connector_id not in self._connectors:
@@ -143,6 +167,22 @@ class ConnectorRegistry:
             canonical["query"] = _text_param(params, "query", MAX_QUERY_CHARS)
         elif action == "read":
             canonical["path"] = _text_param(params, "path", MAX_PATH_CHARS)
+        elif action == "rate":
+            currency = _text_param(params, "currency", 3).upper()
+            if not re.fullmatch(r"[A-Z]{3}", currency):
+                raise ValueError("Currency must be a three-letter code.")
+            canonical["currency"] = currency
+        elif action == SEND_ACTION:
+            chat_id = params.get("chat_id")
+            allowed = getattr(self._connectors[connector_id], "allowed_chat_ids", frozenset())
+            if isinstance(chat_id, bool) or not isinstance(chat_id, int) or chat_id not in allowed:
+                raise ValueError("Recipient is not on the owner's allowlist.")
+            canonical["chat_id"] = chat_id
+            template = _text_param(params, "template", MAX_MESSAGE_CHARS)
+            # Only {key[field]} placeholders are allowed; no attributes, indexes or format specs.
+            if "{" in _PLACEHOLDER_RE.sub("", template) or "}" in _PLACEHOLDER_RE.sub("", template):
+                raise ValueError("Message template may only use {key[field]} placeholders.")
+            canonical["template"] = template
         elif "path" in params:
             canonical["path"] = _text_param(params, "path", MAX_PATH_CHARS)
         return canonical
@@ -203,6 +243,60 @@ def search_provider_connector(provider: Any) -> CallableConnector:
         {"search": search},
         lambda: bool(provider.is_available()),
     )
+
+
+def cbr_rates_connector(fetch_xml: Callable[[str], bytes]) -> CallableConnector:
+    """Central Bank of Russia daily rates: trusted source No. 1 for currency pairs.
+
+    `fetch_xml` receives the fixed CBR URL and returns raw bytes. The parser reads
+    only the matching currency row and never follows links from the feed.
+    """
+
+    def rate(params: dict[str, Any]) -> dict[str, Any]:
+        root = ElementTree.fromstring(fetch_xml(CBR_RATES_URL))
+        for valute in root.iter("Valute"):
+            if (valute.findtext("CharCode") or "").strip().upper() != params["currency"]:
+                continue
+            nominal = int(valute.findtext("Nominal") or "1")
+            value = float((valute.findtext("Value") or "").replace(",", ".")) / nominal
+            return {
+                "currency": params["currency"],
+                "rate_rub": round(value, 4),
+                "date": root.get("Date", ""),
+                "source": "ЦБ РФ",
+            }
+        raise ValueError("Currency is not in the feed.")
+
+    return CallableConnector(
+        "cbr-rates", "Курсы ЦБ РФ (доверенный источник)", "source", {"rate": rate}, lambda: True
+    )
+
+
+class TelegramOwnerConnector:
+    """Sends text to allowlisted Telegram users only. The sender is injected for tests."""
+
+    def __init__(
+        self,
+        send_text: Callable[[int, str], None],
+        allowed_chat_ids: frozenset[int],
+        is_configured: Callable[[], bool],
+    ) -> None:
+        self.spec = ConnectorSpec("telegram-owner", "Telegram (только владелец)", "channel", frozenset({SEND_ACTION}))
+        self.allowed_chat_ids = frozenset(allowed_chat_ids)
+        self._send_text = send_text
+        self._is_configured = is_configured
+
+    def available(self) -> bool:
+        try:
+            return bool(self.allowed_chat_ids) and bool(self._is_configured())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def run(self, action: str, params: dict[str, Any]) -> Any:
+        if action != SEND_ACTION or params.get("chat_id") not in self.allowed_chat_ids:
+            raise ValueError("Recipient is not allowed.")
+        self._send_text(params["chat_id"], params["text"])
+        return {"sent": True}
 
 
 def _as_items(payload: Any) -> list[dict[str, Any]]:

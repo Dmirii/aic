@@ -271,7 +271,7 @@ class WorkRegistryDashboardTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
-        self.assertIn("Work registry DOM scenarios: 4 OK", result.stdout)
+        self.assertIn("Work registry DOM scenarios: 7 OK", result.stdout)
 
 
 if __name__ == "__main__":

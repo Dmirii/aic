@@ -5,12 +5,14 @@ from datetime import datetime, timezone
 import ipaddress
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
@@ -20,7 +22,14 @@ from .channels import Channel
 from .database import SQLiteStore
 from .model_provider import ModelProvider
 from .artifacts import ArtifactStore
-from .connectors import CallableConnector, ConnectorRegistry, search_provider_connector
+from .task_policy import Decision, decide
+from .connectors import (
+    CallableConnector,
+    ConnectorRegistry,
+    TelegramOwnerConnector,
+    cbr_rates_connector,
+    search_provider_connector,
+)
 from .work_cycle import WorkCycle, WorkCycleRunner
 from .model_registry import ModelCatalogUnavailable, ModelRegistry, ModelRegistryError, ModelSelectionError
 from .local_files import (
@@ -289,6 +298,12 @@ class WorkStepCreate(BaseModel):
     params: dict[str, Any] | None = None
 
 
+class WorkScheduleSet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    time: str | None = Field(default=None, max_length=5)
+
+
 class WorkCycleToggle(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -333,6 +348,24 @@ class BackupRollbackRequest(BaseModel):
 
     backup_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     confirm: Literal[True]
+
+
+def _fetch_cbr_rates(url: str) -> bytes:
+    response = httpx.get(url, timeout=10.0, follow_redirects=False)
+    response.raise_for_status()
+    return response.content
+
+
+def _send_owner_telegram(token: str, chat_id: int, text: str) -> None:
+    # Errors from httpx can contain the request URL, which holds the token; the registry drops them.
+    response = httpx.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        json={"chat_id": chat_id, "text": text[:4000]},
+        timeout=10.0,
+    )
+    response.raise_for_status()
+    if response.json().get("ok") is not True:
+        raise ValueError("Telegram did not accept the message.")
 
 
 def create_app(
@@ -399,6 +432,16 @@ def create_app(
             lambda: yandex_access.disk_enabled,
         )
     )
+    connector_registry.register(cbr_rates_connector(_fetch_cbr_rates))
+    if settings.telegram_bot_token:
+        token = settings.telegram_bot_token
+        connector_registry.register(
+            TelegramOwnerConnector(
+                lambda chat_id, text: _send_owner_telegram(token, chat_id, text),
+                settings.telegram_allowed_user_ids,
+                lambda: bool(token),
+            )
+        )
     connector_registry.register(
         CallableConnector(
             "mailru",
@@ -1114,6 +1157,22 @@ def create_app(
         if item is None:
             raise HTTPException(status_code=404, detail="Work item not found.")
         return item
+
+    @app.put("/v1/work-items/{work_item_id}/schedule")
+    def set_work_schedule(work_item_id: str, body: WorkScheduleSet) -> dict[str, Any]:
+        item = store.get_work_item(work_item_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Work item not found.")
+        if body.time is not None and not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", body.time):
+            raise HTTPException(status_code=422, detail="Время расписания: ЧЧ:ММ.")
+        if body.time is not None and decide("automation.run_recurring", item["approved_level"]) is not Decision.ALLOW:
+            raise HTTPException(status_code=409, detail="Ежедневный запуск требует одобрения уровня 3.")
+        try:
+            updated = store.set_work_schedule(work_item_id, body.time)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        store.add_journal_entry("work_schedule", "Расписание выключено" if body.time is None else f"Расписание: {body.time}")
+        return updated or {}
 
     @app.get("/v1/connectors")
     def list_connectors() -> dict[str, Any]:

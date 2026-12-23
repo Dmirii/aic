@@ -75,16 +75,37 @@ const card = context.__render(item);
 const text = card.text();
 assert(text.includes('Книги'), 'title must be rendered');
 assert(text.includes('Шагов использовано: 1 из 5'), 'budget must be rendered');
-assert(text.includes('нет обработчика — не выполнится'), 'steps without handler must be labelled');
-assert(text.includes('НЕТ ОБРАБОТЧИКА'), 'steps without handler must carry a visible badge');
-assert(text.includes('Результат черновика'), 'draft results must be expandable');
+assert(text.includes('нет исполнителя — не выполнится'), 'steps without handler must be labelled');
+assert(text.includes('НЕТ ИСПОЛНИТЕЛЯ'), 'steps without handler must carry a visible badge');
+assert(text.includes('Результат'), 'step results must be expandable');
 assert(text.includes('Одобрить'), 'pending approval must offer approve');
 assert(text.includes('Отклонить'), 'pending approval must offer reject');
 assert(card.find((node) => node.textContent === 'Пауза'), 'active item must offer pause');
-assert(!card.find((node) => node.textContent === 'Запросить одобрение'), 'active item must not request scope again');
+assert(!card.find((node) => node.textContent === 'Отправить на одобрение'), 'active item must not request scope again');
 
 const draft = { ...item, status: 'draft', pending_approvals: [] };
 const draftCard = context.__render(draft);
-assert(draftCard.find((node) => node.textContent === 'Запросить одобрение'), 'draft with steps must request scope');
+assert(draftCard.find((node) => node.textContent === 'Отправить на одобрение'), 'draft with steps must request scope');
 
-console.log('Work registry DOM scenarios: 4 OK');
+// Subtasks are visibly nested under their task and numbered as 1.1, 1.2 ...
+const nested = card.find((node) => node.className === 'work-subtasks');
+assert(nested, 'subtasks must sit in a nested block under the task');
+assert(text.includes('1.2  Черновик главы'), 'first subtask must be numbered 1.2 under task 1 (1.1 is the task itself)');
+assert(text.includes('1.3  Письмо клиенту'), 'second subtask must be numbered 1.3 under task 1');
+assert(text.includes('Что дальше:'), 'every task must say what happens next in plain words');
+assert(text.includes('Выполняется. Шагов использовано: 1 из 5.'), 'active task must describe progress in plain words');
+
+const scheduled = { ...item, schedule_time: '09:00' };
+const scheduledText = context.__render(scheduled, 2).text();
+assert(scheduledText.includes('2. Книги'), 'task number must be shown on the task');
+assert(scheduledText.includes('2.2  Черновик главы'), 'subtask numbers must follow the task number');
+assert(scheduledText.includes('Каждый день в 09:00'), 'schedule must be shown in plain words');
+assert(scheduledText.includes('Выключить расписание'), 'an active schedule must offer to turn it off');
+
+const paused = { ...item, status: 'paused', error_code: 'budget_exhausted' };
+assert(context.__render(paused).text().includes('исчерпан лимит шагов'), 'budget stop must be explained in plain words');
+
+const blank = { ...item, steps: [], pending_approvals: [] };
+assert(context.__render(blank).text().includes('Пока нет подзадач.'), 'empty task must say it has no subtasks');
+
+console.log('Work registry DOM scenarios: 7 OK');
