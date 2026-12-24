@@ -4,6 +4,8 @@ import asyncio
 import json
 import re
 import unicodedata
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -11,6 +13,7 @@ import httpx
 from .channels import Channel
 from .database import SQLiteStore
 from .remote_common import RemoteConversationProcessor, clip_text, pseudonymous_key
+from .search_provider import ImageResult, SearchUnavailable
 from .settings import Settings
 from .tts import SpeechSynthesisUnavailable, SpeechSynthesizer, is_bounded_ogg_opus
 
@@ -47,6 +50,11 @@ def _clip_telegram_caption(value: str, maximum_utf16_units: int = 1024) -> str:
     return "".join(kept).rstrip() + "…"
 
 
+IMAGE_DAILY_LIMIT = 5
+IMAGE_PER_COMMAND = 3
+IMAGE_QUERY_MAX_CHARS = 200
+
+
 class TelegramBotAdapter:
     """Private-chat Telegram Bot API adapter using outbound long polling only."""
 
@@ -59,6 +67,7 @@ class TelegramBotAdapter:
         client: httpx.AsyncClient | None = None,
         long_poll_seconds: int = 25,
         speech_synthesizer: SpeechSynthesizer | None = None,
+        image_search: Callable[[str, int], tuple[ImageResult, ...]] | None = None,
     ) -> None:
         if not settings.telegram_bot_token or not settings.telegram_allowed_user_ids:
             raise ValueError("Telegram token and a non-empty user allowlist are required.")
@@ -72,6 +81,7 @@ class TelegramBotAdapter:
             if settings.telegram_voice_replies_enabled and speech_synthesizer is not None
             else None
         )
+        self._image_search = image_search
         self._long_poll_seconds = max(1, min(int(long_poll_seconds), 50))
         self._owns_client = client is None
         timeout = httpx.Timeout(connect=5.0, read=self._long_poll_seconds + 10.0, write=5.0, pool=5.0)
@@ -225,6 +235,10 @@ class TelegramBotAdapter:
             or not set(message).issubset(_TEXT_MESSAGE_FIELDS)
         ):
             return True
+        command = text.strip()
+        if command == "/image" or command.startswith("/image "):
+            await self._handle_image_command(chat_id, user_id, command[len("/image"):].strip())
+            return True
         if text.lstrip().startswith("/"):
             await self._send_text(chat_id, "Команды и вложения не поддерживаются. Отправьте обычное текстовое сообщение.")
             return True
@@ -375,6 +389,66 @@ class TelegramBotAdapter:
             )
         response.raise_for_status()
         raise ValueError("Telegram did not accept the voice reply.")
+
+    async def _handle_image_command(self, chat_id: int, user_id: int, query: str) -> None:
+        if not query:
+            await self._send_text(chat_id, "Напишите запрос после команды, например: /image ромашка")
+            return
+        if len(query) > IMAGE_QUERY_MAX_CHARS:
+            await self._send_text(chat_id, "Запрос для картинки слишком длинный.")
+            return
+        if self._image_search is None:
+            await self._send_text(chat_id, "Поиск картинок выключен в настройках AIC.")
+            return
+        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
+        used = await asyncio.to_thread(
+            self._store.count_outcome_events_since, "telegram_photo", Channel.TELEGRAM, "sent", since
+        )
+        remaining = IMAGE_DAILY_LIMIT - used
+        if remaining <= 0:
+            await self._send_text(
+                chat_id,
+                f"Лимит картинок на сутки исчерпан ({IMAGE_DAILY_LIMIT} из {IMAGE_DAILY_LIMIT}). Попробуйте позже.",
+            )
+            return
+        target = min(remaining, IMAGE_PER_COMMAND)
+        try:
+            candidates = await asyncio.to_thread(self._image_search, query, target + 3)
+        except SearchUnavailable:
+            await self._send_text(chat_id, "Поиск картинок сейчас недоступен.")
+            return
+        if not candidates:
+            await self._send_text(chat_id, "Не нашёл подходящих картинок.")
+            return
+        session_id = pseudonymous_key("tg", str(user_id))
+        sent = 0
+        for image in candidates:
+            if sent >= target:
+                break
+            delivered = await self._send_photo(chat_id, image)
+            await asyncio.to_thread(
+                self._store.record_event,
+                "telegram_photo",
+                Channel.TELEGRAM,
+                session_id,
+                "sent" if delivered else "failed",
+            )
+            if delivered:
+                sent += 1
+        if sent == 0:
+            await self._send_text(chat_id, "Не удалось отправить картинки: Telegram не смог загрузить найденные изображения.")
+
+    async def _send_photo(self, chat_id: int, image: ImageResult) -> bool:
+        caption = _clip_telegram_caption(f"{image.title}\n{image.page_url}")
+        try:
+            response = await self._http.post(
+                f"https://api.telegram.org/bot{self._token}/sendPhoto",
+                json={"chat_id": chat_id, "photo": image.image_url, "caption": caption},
+            )
+            payload = response.json() if response.status_code == 200 else {}
+        except (httpx.HTTPError, ValueError):
+            return False
+        return isinstance(payload, dict) and payload.get("ok") is True
 
     async def _send_text(self, chat_id: int, text: str) -> None:
         response = await self._http.post(

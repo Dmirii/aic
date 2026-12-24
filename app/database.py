@@ -3179,6 +3179,16 @@ class SQLiteStore:
                     (_now(), event, _channel_value(channel), str(session_id), outcome),
                 )
 
+    def count_outcome_events_since(self, event: str, channel: Channel | str, outcome: str, since: str) -> int:
+        """Count metadata-only audit events since an ISO timestamp (used for daily limits)."""
+        with self._connection() as connection:
+            row = connection.execute(
+                """SELECT COUNT(*) FROM audit_events
+                   WHERE event = ? AND channel = ? AND outcome = ? AND created_at >= ?""",
+                (event, _channel_value(channel), outcome, since),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
     def audit_events(self, channel: Channel | str, session_id: str) -> list[dict[str, Any]]:
         with self._connection() as connection:
             rows = connection.execute(
