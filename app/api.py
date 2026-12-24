@@ -412,7 +412,10 @@ def create_app(
         research_workflow = None
     orchestrator = Orchestrator(settings, store, model_provider, research_workflow=research_workflow)
     task_runner = TaskRunner(store, orchestrator.scheduler)
-    remote_channels = RemoteChannelService(settings, store, orchestrator)
+    image_search = None
+    if search_provider is not None and getattr(search_provider, "provider_id", None) == "searxng":
+        image_search = getattr(search_provider, "search_images", None)
+    remote_channels = RemoteChannelService(settings, store, orchestrator, image_search=image_search)
     yandex_access = yandex_access if yandex_access is not None else YandexDataAccess(settings)
     # One read-only registry for every source. Adding a connector means registering it here.
     connector_registry = ConnectorRegistry()

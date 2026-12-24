@@ -22,7 +22,14 @@ def _build_speech_synthesizer(settings: Settings) -> PiperVoiceSynthesizer | Win
 class RemoteChannelService:
     """Lifecycle manager for the explicitly configured outbound-polling adapters."""
 
-    def __init__(self, settings: Settings, store: SQLiteStore, orchestrator: Orchestrator) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        store: SQLiteStore,
+        orchestrator: Orchestrator,
+        *,
+        image_search: Any = None,
+    ) -> None:
         self.settings = settings
         self.store = store
         self.orchestrator = orchestrator
@@ -39,6 +46,7 @@ class RemoteChannelService:
                     store,
                     processor,
                     speech_synthesizer=speech_synthesizer,
+                    image_search=image_search,
                 )
             )
         if all(
