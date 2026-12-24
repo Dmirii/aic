@@ -22,6 +22,10 @@ class SpeechTextTests(unittest.TestCase):
     def test_newlines_are_preserved(self) -> None:
         self.assertEqual(speech_text("Первая 😀  строка\nВторая ✅"), "Первая строка\nВторая")
 
+    def test_markdown_markers_are_not_spoken(self) -> None:
+        self.assertEqual(speech_text("**Важно**: *курсив* и `код`"), "Важно: курсив и код")
+        self.assertEqual(speech_text("## Заголовок\nТекст"), "Заголовок\nТекст")
+
     def test_non_string_passes_through(self) -> None:
         self.assertIsNone(speech_text(None))
 

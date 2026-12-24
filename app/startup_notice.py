@@ -39,19 +39,29 @@ def build_startup_notice(snapshot: StartupSnapshot) -> str:
         if snapshot.model_ready
         else f"{snapshot.model_name} — НЕ доступна (запустите Ollama)"
     )
-    lines = [
+    blocks = [
         "AIC запущен",
-        f"Время запуска: {snapshot.started_at}",
-        f"Фоновый цикл: {cycle}, {runner}, проверка каждые {int(snapshot.interval_seconds)} с",
-        f"Модель: {model}",
-        "Задачи:",
-        f"  активных: {snapshot.active_items}",
-        f"  на паузе: {snapshot.paused_items}",
-        f"  ждут согласования: {snapshot.awaiting_items}",
+        "\n".join(
+            [
+                "Сервер",
+                f"  Время запуска: {snapshot.started_at}",
+                f"  Фоновый цикл: {cycle}, {runner}",
+                f"  Проверка очереди: каждые {int(snapshot.interval_seconds)} с",
+            ]
+        ),
+        "\n".join(["Модель", f"  {model}"]),
+        "\n".join(
+            [
+                "Задачи",
+                f"  активных: {snapshot.active_items}",
+                f"  на паузе: {snapshot.paused_items}",
+                f"  ждут согласования: {snapshot.awaiting_items}",
+            ]
+        ),
     ]
     if snapshot.paused_items:
-        lines.append("Паузы после перезапуска проверьте в дашборде: задачи не возобновляются сами.")
-    return "\n".join(lines)
+        blocks.append("Внимание\n  Паузы после перезапуска: задачи не возобновляются сами, проверьте в дашборде.")
+    return "\n\n".join(blocks)
 
 
 async def send_startup_notice(

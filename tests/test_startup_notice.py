@@ -37,7 +37,7 @@ class StartupNoticeTextTests(unittest.TestCase):
         self.assertIn("qwen3.5:9b — доступна", text)
         self.assertIn("активных: 2", text)
         self.assertIn("на паузе: 1", text)
-        self.assertIn("проверка каждые 60 с", text)
+        self.assertIn("каждые 60 с", text)
         self.assertNotIn(TOKEN, text)
 
     def test_notice_warns_when_model_or_cycle_is_down(self) -> None:
