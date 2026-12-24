@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
+import logging
 from datetime import datetime, timezone
 import ipaddress
 import json
@@ -21,6 +23,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .channels import Channel
 from .database import SQLiteStore
 from .model_provider import ModelProvider
+from .startup_notice import StartupSnapshot, build_startup_notice, send_startup_notice
 from .artifacts import ArtifactStore
 from .task_policy import Decision, decide
 from .connectors import (
@@ -369,6 +372,9 @@ def _send_owner_telegram(token: str, chat_id: int, text: str) -> None:
         raise ValueError("Telegram did not accept the message.")
 
 
+logger = logging.getLogger(__name__)
+
+
 def create_app(
     settings: Settings | None = None,
     store: SQLiteStore | None = None,
@@ -479,6 +485,37 @@ def create_app(
         f"http://localhost:{settings.port}",
     }
 
+    def _collect_startup_snapshot() -> StartupSnapshot:
+        try:
+            model_name = model_provider.current_model()
+            model_ready = bool(model_provider.model_available())
+        except Exception:  # noqa: BLE001 - status only; never fail the notice
+            model_name, model_ready = "неизвестна", False
+        return StartupSnapshot(
+            started_at=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+            work_cycle_enabled=bool(store.work_cycle_enabled()),
+            runner_running=bool(work_cycle_runner.is_running),
+            interval_seconds=float(work_cycle_runner.interval_seconds),
+            model_name=model_name,
+            model_ready=model_ready,
+            active_items=len(store.list_work_items(status="active", limit=200)),
+            paused_items=len(store.list_work_items(status="paused", limit=200)),
+            awaiting_items=len(store.list_work_items(status="awaiting_approval", limit=200)),
+        )
+
+    async def _send_startup_notice() -> None:
+        try:
+            snapshot = await asyncio.to_thread(_collect_startup_snapshot)
+            await send_startup_notice(
+                settings.telegram_bot_token or "",
+                settings.telegram_allowed_user_ids,
+                build_startup_notice(snapshot),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - best effort
+            logger.warning("Startup notice failed; the server keeps running.")
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         store.initialize()
@@ -487,6 +524,9 @@ def create_app(
         local_file_reader.ensure_root()
         task_runner.start()
         work_cycle_runner.start()
+        notice_task = None
+        if settings.telegram_startup_notice_enabled and settings.telegram_bot_token and settings.telegram_allowed_user_ids:
+            notice_task = asyncio.create_task(_send_startup_notice())
         await remote_channels.start()
         try:
             start_yandex = getattr(yandex_access, "start", None)
@@ -494,6 +534,8 @@ def create_app(
                 await start_yandex()
             yield
         finally:
+            if notice_task is not None:
+                notice_task.cancel()
             await remote_channels.stop()
             close_yandex = getattr(yandex_access, "aclose", None)
             if close_yandex is not None:

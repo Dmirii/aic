@@ -136,6 +136,7 @@ class Settings:
     mailru_max_automated_emails_per_day: int = 3
     remote_max_messages_per_minute: int = 6
     telegram_voice_replies_enabled: bool = False
+    telegram_startup_notice_enabled: bool = False
     tts_engine: str = "sapi"
     piper_binary: str = "piper"
     piper_voice: str | None = None
@@ -185,6 +186,9 @@ class Settings:
         telegram_voice_replies_enabled = _boolean("AIC_TELEGRAM_VOICE_REPLIES_ENABLED", False)
         if telegram_voice_replies_enabled and not telegram_bot_token:
             raise ValueError("AIC_TELEGRAM_VOICE_REPLIES_ENABLED requires a configured Telegram bot and user allowlist")
+        telegram_startup_notice_enabled = _boolean("AIC_TELEGRAM_STARTUP_NOTICE", False)
+        if telegram_startup_notice_enabled and not telegram_bot_token:
+            raise ValueError("AIC_TELEGRAM_STARTUP_NOTICE requires a configured Telegram bot and user allowlist")
         tts_engine = os.getenv("AIC_TTS_ENGINE", "sapi").strip().lower() or "sapi"
         if tts_engine not in {"sapi", "piper"}:
             raise ValueError("AIC_TTS_ENGINE must be \"sapi\" or \"piper\"")
@@ -304,6 +308,7 @@ class Settings:
                 "AIC_REMOTE_MAX_MESSAGES_PER_MINUTE", 6, minimum=1, maximum=60
             ),
             telegram_voice_replies_enabled=telegram_voice_replies_enabled,
+            telegram_startup_notice_enabled=telegram_startup_notice_enabled,
             tts_engine=tts_engine,
             piper_binary=piper_binary,
             piper_voice=piper_voice,
