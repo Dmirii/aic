@@ -2,11 +2,29 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 from typing import Protocol
+
+
+# Emoji and pictographic symbols are shown in chat but must not be read aloud.
+_SPEECH_NOISE_RE = re.compile(
+    "[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF"
+    "\uFE0E\uFE0F\u200D\u20E3]+"
+)
+
+
+def speech_text(text: str) -> str:
+    """Return text prepared for speech: emoji removed, spacing tidied. Non-strings pass through."""
+    if not isinstance(text, str):
+        return text
+    cleaned = _SPEECH_NOISE_RE.sub("", text)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r" +\n", "\n", cleaned)
+    return cleaned.strip()
 
 
 class SpeechSynthesizer(Protocol):
@@ -218,6 +236,7 @@ catch {
         self.timeout_seconds = timeout_seconds
 
     def synthesize(self, text: str) -> bytes:
+        text = speech_text(text)
         if os.name != "nt":
             raise SpeechSynthesisUnavailable(
                 "Windows system speech is not available on this host.",
@@ -337,6 +356,7 @@ class PiperVoiceSynthesizer:
         self.voice = voice.strip()
 
     def synthesize(self, text: str) -> bytes:
+        text = speech_text(text)
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_SPEECH_CHARS:
             raise SpeechSynthesisUnavailable(
                 "Text is empty or exceeds the local voice limit.",
