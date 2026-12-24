@@ -22,6 +22,9 @@ def speech_text(text: str) -> str:
     if not isinstance(text, str):
         return text
     cleaned = _SPEECH_NOISE_RE.sub("", text)
+    # Markdown markers are formatting for the chat, not words to speak.
+    cleaned = re.sub(r"^[ \t]*#{1,6}[ \t]*", "", cleaned, flags=re.MULTILINE)
+    cleaned = re.sub(r"\*+|~~|__|`+", "", cleaned)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r" +\n", "\n", cleaned)
     return cleaned.strip()
