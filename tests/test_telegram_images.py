@@ -55,6 +55,15 @@ class SearXNGImageSearchTests(unittest.TestCase):
         self.assertEqual([image.image_url for image in images], ["https://img.example/a.jpg", "https://img.example/d.png"])
         self.assertIsInstance(images[0], ImageResult)
 
+    def test_engine_failure_is_unavailable_not_empty(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            payload = {"results": [], "unresponsive_engines": [["duckduckgo", "SuspendedAccessDenied"]]}
+            return httpx.Response(200, json=payload, headers={"content-type": "application/json"})
+
+        provider = SearXNGSearchProvider(transport=httpx.MockTransport(handler))
+        with self.assertRaises(SearchUnavailable):
+            provider.search_images("ромашка", max_results=3)
+
     def test_unreachable_service_is_reported_as_unavailable(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             raise httpx.ConnectError("offline")

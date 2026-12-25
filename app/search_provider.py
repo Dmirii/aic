@@ -287,6 +287,9 @@ class SearXNGSearchProvider:
             images.append(ImageResult(title=title[:200], page_url=page_url, image_url=image_url))
             if len(images) >= request.max_results:
                 break
+        if not images and payload.get("unresponsive_engines"):
+            # Engines failed instead of answering with no matches: report unavailable, not empty.
+            raise SearchUnavailable("The local SearXNG engines did not respond to the image search.")
         return tuple(images)
 
     def is_available(self, *, force: bool = False) -> bool:

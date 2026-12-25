@@ -5,6 +5,7 @@ use_default_settings:
   engines:
     keep_only:
       - google
+      - google images
       - duckduckgo
 
 server:
