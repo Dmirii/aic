@@ -29,7 +29,7 @@ class RemoteChannelService:
         orchestrator: Orchestrator,
         *,
         image_search: Any = None,
-        goal_handler: Any = None,
+        command_router: Any = None,
     ) -> None:
         self.settings = settings
         self.store = store
@@ -48,7 +48,7 @@ class RemoteChannelService:
                     processor,
                     speech_synthesizer=speech_synthesizer,
                     image_search=image_search,
-                    goal_handler=goal_handler,
+                    command_router=command_router,
                 )
             )
         if all(
@@ -59,7 +59,7 @@ class RemoteChannelService:
                 settings.mailru_allowed_recipients,
             )
         ):
-            adapters.append(MailruMailboxAdapter(settings, store, processor))
+            adapters.append(MailruMailboxAdapter(settings, store, processor, command_router=command_router))
         self._adapters = adapters
         self._stop_event: asyncio.Event | None = None
         self._tasks: list[asyncio.Task[None]] = []

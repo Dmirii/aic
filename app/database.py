@@ -2093,6 +2093,22 @@ class SQLiteStore:
                 if cursor.rowcount != 1:
                     raise ValueError("Remote inbound event is not ready to be marked sent.")
 
+    def mark_remote_inbound_command_sent(self, channel: str, external_id: str) -> None:
+        """Finish a channel command (for example mail `/goal`): the reply went out, no chat history is kept."""
+
+        if channel not in {"telegram", "mailru"}:
+            raise ValueError("Remote channel is not supported.")
+        with self._connection() as connection:
+            with connection:
+                cursor = connection.execute(
+                    """UPDATE remote_inbound_events
+                       SET status = 'sent', reply_text = NULL, updated_at = ?
+                       WHERE channel = ? AND external_id = ? AND status = 'processing'""",
+                    (_now(), channel, external_id),
+                )
+                if cursor.rowcount != 1:
+                    raise ValueError("Remote inbound event is not waiting for a command reply.")
+
     def close_remote_inbound_event(self, channel: str, external_id: str) -> None:
         if channel not in {"telegram", "mailru"}:
             raise ValueError("Remote channel is not supported.")

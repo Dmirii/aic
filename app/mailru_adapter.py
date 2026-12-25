@@ -15,6 +15,7 @@ from typing import Any, Callable
 import unicodedata
 
 from .channels import Channel
+from .commands import CHANNEL_MAIL, build_router
 from .database import SQLiteStore
 from .email_utils import normalize_mailbox_address
 from .mail_actions import MailActionPlanner, MailDraft
@@ -60,7 +61,9 @@ class MailruMailboxAdapter:
         smtp_factory: Callable[[], Any] | None = None,
         poll_interval_seconds: float = 60.0,
         connection_timeout_seconds: int = 15,
+        command_router: Any = None,
     ) -> None:
+        self._router = command_router if command_router is not None else build_router(None)
         required = (
             settings.mailru_address,
             settings.mailru_app_password,
@@ -300,6 +303,12 @@ class MailruMailboxAdapter:
         )
         if event is None or event["status"] in {"sent", "closed"}:
             return
+        first_line = next((line.strip() for line in text_body.splitlines() if line.strip()), "")
+        command_reply = self._router.execute(first_line, CHANNEL_MAIL) if event["status"] == "processing" else None
+        if command_reply is not None:
+            # A command never calls the model and never plans mail.
+            self._send_mail_reply(sender, subject, parsed_headers, external_id, command_reply, None, from_command=True)
+            return
         decision = self._action_planner.plan(session_id, incoming)
         search_context: list[dict[str, str]] | None = None
         if event["status"] == "processing":
@@ -337,7 +346,19 @@ class MailruMailboxAdapter:
         reply_text = event.get("reply_text")
         if event["status"] != "reply_ready" or not isinstance(reply_text, str) or not reply_text:
             raise RuntimeError("Mail.ru reply is not ready.")
+        self._send_mail_reply(sender, subject, parsed_headers, external_id, reply_text, proactive_draft)
 
+    def _send_mail_reply(
+        self,
+        sender: str,
+        subject: str,
+        parsed_headers: Any,
+        external_id: str,
+        reply_text: str,
+        proactive_draft: Any,
+        *,
+        from_command: bool = False,
+    ) -> None:
         request_id = sha256(f"mailru-reply:{external_id}".encode("ascii")).hexdigest()
         outbound_id = self._store.reserve_mail_outbound(
             request_id,
@@ -356,6 +377,10 @@ class MailruMailboxAdapter:
             self._store.close_remote_inbound_event("mailru", external_id)
             return
         self._complete_outbound(outbound_id, success=True)
+        if from_command:
+            # A command reply is not part of the chat history; the event is finished so it is never repeated.
+            self._store.mark_remote_inbound_command_sent("mailru", external_id)
+            return
         self._store.mark_remote_inbound_sent("mailru", external_id)
         if proactive_draft is not None:
             self._send_proactive_email(external_id, proactive_draft)
