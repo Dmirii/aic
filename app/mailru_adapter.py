@@ -15,7 +15,7 @@ from typing import Any, Callable
 import unicodedata
 
 from .channels import Channel
-from .commands import CHANNEL_MAIL, build_router
+from .commands import CHANNEL_MAIL, build_router, parse_command
 from .database import SQLiteStore
 from .email_utils import normalize_mailbox_address
 from .mail_actions import MailActionPlanner, MailDraft
@@ -305,6 +305,9 @@ class MailruMailboxAdapter:
             return
         first_line = next((line.strip() for line in text_body.splitlines() if line.strip()), "")
         command_reply = self._router.execute(first_line, CHANNEL_MAIL) if event["status"] == "processing" else None
+        if command_reply is None and event["status"] == "processing" and parse_command(first_line) is not None:
+            # Same rule as Telegram: an unknown or channel-unavailable command is refused, never sent to the model.
+            command_reply = "Команды и вложения не поддерживаются. Отправьте обычное текстовое сообщение."
         if command_reply is not None:
             # A command never calls the model and never plans mail.
             self._send_mail_reply(sender, subject, parsed_headers, external_id, command_reply, None, from_command=True)
