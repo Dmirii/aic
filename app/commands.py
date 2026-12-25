@@ -84,7 +84,7 @@ def default_registry() -> CommandRegistry:
         CommandSpec(
             "goal",
             "составить задачу по цели: /goal <цель>; план ждёт вашего одобрения",
-            frozenset({CHANNEL_TELEGRAM}),
+            frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT}),
         )
     )
     return registry

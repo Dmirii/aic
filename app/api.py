@@ -22,7 +22,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .channels import Channel
 from .database import SQLiteStore
-from .goal_service import submit_goal
+from .commands import CHANNEL_CHAT
+from .commands import default_registry as default_command_registry
+from .commands import parse_command as parse_chat_command
+from .goal_service import goal_reply_text, submit_goal
 from .model_provider import ModelProvider
 from .task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 from .startup_notice import StartupSnapshot, build_startup_notice, send_startup_notice
@@ -425,6 +428,8 @@ def create_app(
     image_search = None
     if search_provider is not None and getattr(search_provider, "provider_id", None) == "searxng":
         image_search = getattr(search_provider, "search_images", None)
+    command_registry = default_command_registry()
+
     def goal_handler(goal: str) -> dict[str, Any]:
         return submit_goal(
             store,
@@ -595,6 +600,7 @@ def create_app(
     app.state.orchestrator = orchestrator
     app.state.task_runner = task_runner
     app.state.remote_channels = remote_channels
+    app.state.work_cycle = work_cycle
     app.state.yandex_access = yandex_access
     app.state.search_provider = search_provider
     app.state.research_workflow = research_workflow
@@ -1432,6 +1438,10 @@ def create_app(
     @app.post("/v1/chat", response_model=ChatResponse)
     def chat(body: ChatRequest) -> ChatResponse:
         session_id = body.session_id or uuid4()
+        parsed_command = parse_chat_command(body.message)
+        if parsed_command is not None and parsed_command[0] == "goal" and command_registry.supports("goal", CHANNEL_CHAT):
+            reply = goal_reply_text(goal_handler, parsed_command[1])
+            return ChatResponse(session_id=session_id, channel="local", reply=reply)
         data_source: Literal["none", "yandex_mail", "yandex_disk"] = "none"
         try:
             command = _parse_yandex_chat_command(body.message)
