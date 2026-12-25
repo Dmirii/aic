@@ -306,6 +306,8 @@ class WorkScheduleSet(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     time: str | None = Field(default=None, max_length=5)
+    weekdays: list[int] | None = Field(default=None, max_length=7)
+    dates: list[str] | None = Field(default=None, max_length=60)
 
 
 class WorkCycleToggle(BaseModel):
@@ -1219,7 +1221,7 @@ def create_app(
         if body.time is not None and decide("automation.run_recurring", item["approved_level"]) is not Decision.ALLOW:
             raise HTTPException(status_code=409, detail="Ежедневный запуск требует одобрения уровня 3.")
         try:
-            updated = store.set_work_schedule(work_item_id, body.time)
+            updated = store.set_work_schedule(work_item_id, body.time, body.weekdays, body.dates)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         store.add_journal_entry("work_schedule", "Расписание выключено" if body.time is None else f"Расписание: {body.time}")

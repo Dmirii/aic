@@ -813,7 +813,7 @@ function setWorkStatus(text){const el=$('work-cycle-status');if(el)el.textConten
 async function runWorkAction(action,successText){try{const result=await action();if(successText)setWorkStatus(successText(result));await loadWorkItems();return result;}catch(error){setWorkStatus(`Ошибка: ${error.message}`);}}
 function workNextStep(item){
   const used=`${item.steps_used} из ${item.step_budget}`;
-  const when=item.schedule_time?` Ежедневно в ${item.schedule_time}.`:'';
+  const when=item.schedule_label?` ${item.schedule_label}.`:'';
   if(item.status==='draft')return(item.steps||[]).length?'Нажмите «Отправить на одобрение»: без решения владельца шаги не выполнятся.':'Сначала добавьте подзадачи ниже.';
   if(item.status==='awaiting_approval')return'Ждёт вашего решения (блок «Нужно решение»).';
   if(item.status==='active')return`Выполняется. Шагов использовано: ${used}.${when}`;
@@ -912,7 +912,7 @@ function workParamLines(step){
 function workPreview(item){
   const box=workEl('div','work-preview');
   box.appendChild(workEl('strong',null,'Предпросмотр: что будет сделано'));
-  box.appendChild(workEl('div','small',item.schedule_time?`Расписание: ежедневно в ${item.schedule_time} (по часам этого компьютера)`:'Расписания нет: разовый запуск.'));
+  box.appendChild(workEl('div','small',item.schedule_label?`Расписание: ${item.schedule_label} (по часам этого компьютера)`:'Расписания нет: разовый запуск.'));
   (item.steps||[]).forEach((step,index)=>{
     box.appendChild(workEl('div','small',`${index+1}. ${step.title} — ${workKindTitle(step.action_kind)}`));
     for(const line of workParamLines(step))box.appendChild(workEl('div','small',`   ${line}`));
