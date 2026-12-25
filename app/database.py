@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import ipaddress
 import json
 import os
@@ -17,7 +17,7 @@ from .channels import Channel
 from .model_provider import validate_model_name
 
 
-_SCHEMA_VERSION = 10
+_SCHEMA_VERSION = 11
 _FTS_TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 _CREDENTIAL_KEY_RE = re.compile(
     r"(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
@@ -413,6 +413,75 @@ def _is_owner_self_send(step: Any) -> bool:
         return False
     return isinstance(params, dict) and params.get("self") is True
 
+# Schedule days: weekdays are ISO numbers 1 (Mon) to 7 (Sun); dates are ISO YYYY-MM-DD.
+# NULL weekdays means every day; NULL dates means no date restriction. Both set: both must match.
+_WEEKDAY_SHORT = {1: "пн", 2: "вт", 3: "ср", 4: "чт", 5: "пт", 6: "сб", 7: "вс"}
+_SCHEDULE_MAX_DATES = 60
+
+
+def normalize_schedule_days(
+    weekdays: list[int] | None, dates: list[str] | None
+) -> tuple[str | None, str | None]:
+    """Validate and store the day rule: comma lists, or None for no restriction."""
+
+    weekday_text = None
+    if weekdays is not None:
+        if not weekdays:
+            raise ValueError("Weekday list must not be empty.")
+        for day in weekdays:
+            if isinstance(day, bool) or not isinstance(day, int) or day not in _WEEKDAY_SHORT:
+                raise ValueError("Weekdays are numbers from 1 (Monday) to 7 (Sunday).")
+        weekday_text = ",".join(str(day) for day in sorted(set(weekdays)))
+    date_text = None
+    if dates is not None:
+        if not dates:
+            raise ValueError("Date list must not be empty.")
+        if len(dates) > _SCHEDULE_MAX_DATES:
+            raise ValueError(f"At most {_SCHEDULE_MAX_DATES} dates per schedule.")
+        parsed = []
+        for value in dates:
+            if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+                raise ValueError("Dates must be YYYY-MM-DD.")
+            try:
+                parsed.append(date.fromisoformat(value).isoformat())
+            except ValueError:
+                raise ValueError("Dates must be real calendar dates.") from None
+        date_text = ",".join(sorted(set(parsed)))
+    return weekday_text, date_text
+
+
+def schedule_matches(weekdays: str | None, dates: str | None, local_date: str) -> bool:
+    """True when a run is due on local_date under the stored day rule."""
+
+    if dates and local_date not in dates.split(","):
+        return False
+    if weekdays and str(date.fromisoformat(local_date).isoweekday()) not in weekdays.split(","):
+        return False
+    return True
+
+
+def schedule_label(item: dict[str, Any]) -> str | None:
+    """Short human label for the owner, e.g. 'пн, ср, пт в 09:00'. None when nothing is scheduled."""
+
+    time = item.get("schedule_time")
+    if not time:
+        return None
+    weekdays, dates = item.get("schedule_weekdays"), item.get("schedule_dates")
+    if dates:
+        parts = []
+        for value in dates.split(","):
+            year, month, day = value.split("-")
+            parts.append(f"{day}.{month}.{year}")
+        days = "даты " + ", ".join(parts)
+        if weekdays:
+            days += " (" + ", ".join(_WEEKDAY_SHORT[int(d)] for d in weekdays.split(",")) + ")"
+    elif weekdays:
+        days = ", ".join(_WEEKDAY_SHORT[int(d)] for d in weekdays.split(","))
+    else:
+        days = "ежедневно"
+    return f"{days} в {time}"
+
+
 class SQLiteStore:
     """Local AIC state store.
 
@@ -518,6 +587,10 @@ class SQLiteStore:
                 connection.execute("ALTER TABLE work_items ADD COLUMN schedule_time TEXT")
             if "last_run_date" not in columns:
                 connection.execute("ALTER TABLE work_items ADD COLUMN last_run_date TEXT")
+            if "schedule_weekdays" not in columns:
+                connection.execute("ALTER TABLE work_items ADD COLUMN schedule_weekdays TEXT")
+            if "schedule_dates" not in columns:
+                connection.execute("ALTER TABLE work_items ADD COLUMN schedule_dates TEXT")
             if "money_budget" not in columns:
                 connection.execute(
                     "ALTER TABLE work_items ADD COLUMN money_budget INTEGER NOT NULL DEFAULT 0 "
@@ -2984,16 +3057,26 @@ class SQLiteStore:
 
     # Daily schedule and task memory --------------------------------------
 
-    def set_work_schedule(self, work_item_id: str, schedule_time: str | None) -> dict[str, Any] | None:
-        """Set or clear a daily start time. The caller checks the policy level first."""
+    def set_work_schedule(
+        self,
+        work_item_id: str,
+        schedule_time: str | None,
+        weekdays: list[int] | None = None,
+        dates: list[str] | None = None,
+    ) -> dict[str, Any] | None:
+        """Set or clear a start time with an optional day rule. The caller checks the policy level first."""
 
         if schedule_time is not None and not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", schedule_time):
             raise ValueError("Schedule time must be HH:MM.")
+        if schedule_time is None and (weekdays is not None or dates is not None):
+            raise ValueError("A day rule needs a start time.")
+        weekday_text, date_text = normalize_schedule_days(weekdays, dates)
         with self._connection() as connection:
             with connection:
                 cursor = connection.execute(
-                    "UPDATE work_items SET schedule_time = ?, updated_at = ? WHERE id = ?",
-                    (schedule_time, _now(), work_item_id),
+                    """UPDATE work_items SET schedule_time = ?, schedule_weekdays = ?, schedule_dates = ?,
+                           updated_at = ? WHERE id = ?""",
+                    (schedule_time, weekday_text, date_text, _now(), work_item_id),
                 )
                 if cursor.rowcount == 0:
                     return None
@@ -3004,14 +3087,18 @@ class SQLiteStore:
 
         with self._connection() as connection:
             rows = connection.execute(
-                """SELECT id FROM work_items
+                """SELECT id, schedule_weekdays, schedule_dates FROM work_items
                    WHERE schedule_time IS NOT NULL AND schedule_time <= ?
                      AND (last_run_date IS NULL OR last_run_date <> ?)
                      AND (status = 'active' OR (status = 'paused' AND error_code = 'budget_exhausted'))
                    ORDER BY schedule_time, created_at""",
                 (local_hhmm, local_date),
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [
+            {"id": row["id"]}
+            for row in rows
+            if schedule_matches(row["schedule_weekdays"], row["schedule_dates"], local_date)
+        ]
 
     def start_daily_run(self, work_item_id: str, local_date: str) -> None:
         """Start one daily run: reset the step budget and make every step pending again."""
@@ -3160,6 +3247,7 @@ class SQLiteStore:
                 (work_item_id,),
             ).fetchall()
         result = dict(item)
+        result["schedule_label"] = schedule_label(result)
         result["steps"] = [self._step_view(row) for row in steps]
         result["pending_approvals"] = [dict(row) for row in approvals]
         return result
@@ -3181,7 +3269,7 @@ class SQLiteStore:
                 f"SELECT * FROM work_items {where} ORDER BY priority DESC, created_at DESC LIMIT ?",
                 (*params, limit),
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [{**dict(row), "schedule_label": schedule_label(dict(row))} for row in rows]
 
 
     # Metadata-only audit ---------------------------------------------------
