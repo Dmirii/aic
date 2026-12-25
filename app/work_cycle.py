@@ -78,14 +78,18 @@ class WorkCycle:
 
             if kind not in EXECUTABLE_KINDS:
                 # Self-change kinds: the gate records a proposal and never executes.
-                decision = self.store.authorize_step(candidate["work_item_id"], step_id) or {}
+                decision = self.store.authorize_step(
+                    candidate["work_item_id"], step_id, self_send_enabled=self.connectors.self_send_enabled
+                ) or {}
                 self._journal("work_step_held", f"{kind}: {decision.get('decision', 'unknown')}")
                 held += 1
                 continue
 
             # A step already authorized through the API is not counted again.
             if candidate["step_status"] != "authorized":
-                decision = self.store.authorize_step(candidate["work_item_id"], step_id) or {}
+                decision = self.store.authorize_step(
+                    candidate["work_item_id"], step_id, self_send_enabled=self.connectors.self_send_enabled
+                ) or {}
                 if decision.get("decision") != Decision.ALLOW.value:
                     self._journal("work_step_held", f"{kind}: {decision.get('decision', 'unknown')}")
                     held += 1

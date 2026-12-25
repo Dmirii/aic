@@ -450,6 +450,7 @@ def create_app(
                 lambda chat_id, text: _send_owner_telegram(token, chat_id, text),
                 settings.telegram_allowed_user_ids,
                 lambda: bool(token),
+                self_send_enabled=settings.telegram_self_send_enabled,
             )
         )
     connector_registry.register(
@@ -1277,7 +1278,9 @@ def create_app(
 
     @app.post("/v1/work-items/{work_item_id}/steps/{step_id}/authorize")
     def authorize_work_step(work_item_id: str, step_id: str) -> dict[str, Any]:
-        result = store.authorize_step(work_item_id, step_id)
+        result = store.authorize_step(
+            work_item_id, step_id, self_send_enabled=connector_registry.self_send_enabled
+        )
         if result is None:
             raise HTTPException(status_code=404, detail="Work step not found.")
         return result
