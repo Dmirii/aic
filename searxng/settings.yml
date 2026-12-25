@@ -6,6 +6,7 @@ use_default_settings:
     keep_only:
       - google
       - google images
+      - bing images
       - duckduckgo
 
 # google images is disabled by default in SearXNG; enable it explicitly so the images category exists.
@@ -13,6 +14,11 @@ engines:
   - name: google images
     engine: google_images
     shortcut: goi
+    disabled: false
+  # Owner-approved second image upstream (2026-12-25). Bing is off by default in SearXNG.
+  - name: bing images
+    engine: bing_images
+    shortcut: bii
     disabled: false
 
 server:
