@@ -125,6 +125,14 @@ class Orchestrator:
         self.research_workflow = research_workflow
         self.telemetry = RuntimeTelemetry()
 
+    def _identity_prefix(self) -> str:
+        """Shared name and identity used by every channel prompt."""
+        name = self.settings.assistant_name
+        return (
+            f"Тебя зовут {name}. Это имя системы AIC: отвечай от его имени, если спрашивают, как тебя зовут или кто ты. "
+            "Не называй себя другим именем. Ты ассистент владельца в рамках правил ниже.\n\n"
+        )
+
     def reply(self, channel: Channel, session_id: UUID | str, message: str) -> str:
         return self.reply_with_details(channel, session_id, message).reply
 
@@ -689,12 +697,13 @@ class Orchestrator:
             if is_local
             else []
         )
+        identity = self._identity_prefix()
         if is_local:
-            system_prompt = _SYSTEM_PROMPT + "\n\n" + system_context_text(self._current_model_name())
+            system_prompt = identity + _SYSTEM_PROMPT + "\n\n" + system_context_text(self._current_model_name())
         elif channel == Channel.MAILRU:
-            system_prompt = _MAIL_REMOTE_SYSTEM_PROMPT
+            system_prompt = identity + _MAIL_REMOTE_SYSTEM_PROMPT
         else:
-            system_prompt = _REMOTE_SYSTEM_PROMPT
+            system_prompt = identity + _REMOTE_SYSTEM_PROMPT
         if history_context is not None or history_search_performed:
             if channel != Channel.LOCAL or not isinstance(history_search_performed, bool):
                 raise ValueError("Saved-history context is valid only for explicit local-chat recall.")
