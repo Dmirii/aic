@@ -22,10 +22,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .channels import Channel
 from .database import SQLiteStore
-from .commands import CHANNEL_CHAT
-from .commands import default_registry as default_command_registry
-from .commands import parse_command as parse_chat_command
-from .goal_service import goal_reply_text, submit_goal
+from .commands import CHANNEL_CHAT, build_router
+from .goal_service import submit_goal
 from .model_provider import ModelProvider
 from .task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 from .startup_notice import StartupSnapshot, build_startup_notice, send_startup_notice
@@ -428,8 +426,6 @@ def create_app(
     image_search = None
     if search_provider is not None and getattr(search_provider, "provider_id", None) == "searxng":
         image_search = getattr(search_provider, "search_images", None)
-    command_registry = default_command_registry()
-
     def goal_handler(goal: str) -> dict[str, Any]:
         return submit_goal(
             store,
@@ -440,8 +436,9 @@ def create_app(
             gap_limit=settings.gap_proposal_daily_limit,
         )
 
+    command_router = build_router(goal_handler)
     remote_channels = RemoteChannelService(
-        settings, store, orchestrator, image_search=image_search, goal_handler=goal_handler
+        settings, store, orchestrator, image_search=image_search, command_router=command_router
     )
     yandex_access = yandex_access if yandex_access is not None else YandexDataAccess(settings)
     # One read-only registry for every source. Adding a connector means registering it here.
@@ -1438,10 +1435,9 @@ def create_app(
     @app.post("/v1/chat", response_model=ChatResponse)
     def chat(body: ChatRequest) -> ChatResponse:
         session_id = body.session_id or uuid4()
-        parsed_command = parse_chat_command(body.message)
-        if parsed_command is not None and parsed_command[0] == "goal" and command_registry.supports("goal", CHANNEL_CHAT):
-            reply = goal_reply_text(goal_handler, parsed_command[1])
-            return ChatResponse(session_id=session_id, channel="local", reply=reply)
+        command_reply = command_router.execute(body.message, CHANNEL_CHAT)
+        if command_reply is not None:
+            return ChatResponse(session_id=session_id, channel="local", reply=command_reply)
         data_source: Literal["none", "yandex_mail", "yandex_disk"] = "none"
         try:
             command = _parse_yandex_chat_command(body.message)

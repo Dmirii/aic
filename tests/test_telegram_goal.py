@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 import httpx
 
 from app.database import SQLiteStore
+from app.commands import build_router
 from app.goal_service import describe_goal_result
 from app.settings import Settings
 from app.telegram_adapter import TelegramBotAdapter
@@ -44,7 +45,7 @@ class TelegramGoalTests(unittest.TestCase):
             store,
             processor=None,  # /goal does not use the chat processor
             client=httpx.AsyncClient(transport=httpx.MockTransport(transport)),
-            goal_handler=handler,
+            command_router=build_router(handler),
         )
         return adapter, calls
 

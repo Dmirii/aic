@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Any, Callable
+
+from .goal_service import goal_reply_text
 
 COMMAND_RE = re.compile(r"/([a-z][a-z0-9_]{0,31})(?:\s+(.*))?", re.DOTALL)
 
@@ -64,6 +67,56 @@ class CommandRegistry:
         return "Доступные команды:\n" + "\n".join(lines)
 
 
+# A handler gets the channel it was called from and the text after the name.
+# It returns plain reply text. Channels only deliver text; they never decide what a command does.
+CommandHandler = Callable[[str, str], str]
+
+
+class CommandRouter:
+    """Global dispatch: every channel calls the same `execute`; handlers are registered once."""
+
+    def __init__(self, registry: CommandRegistry, handlers: dict[str, CommandHandler]) -> None:
+        unknown = set(handlers) - {spec.name for spec in registry.available(CHANNEL_CHAT) + registry.available(CHANNEL_TELEGRAM) + registry.available(CHANNEL_MAIL)}
+        if unknown:
+            raise ValueError(f"Handlers for unregistered commands: {sorted(unknown)}")
+        self._registry = registry
+        self._handlers = dict(handlers)
+
+    def execute(self, text: str, channel: str) -> str | None:
+        """Reply text for a command this channel may run; None when the text is not such a command.
+
+        A command that exists but has no global handler (for example /image, which needs
+        a channel's own photo delivery) returns None, so the channel keeps its own path.
+        """
+
+        parsed = parse_command(text)
+        if parsed is None:
+            return None
+        name, args = parsed
+        if not self._registry.supports(name, channel):
+            return None
+        handler = self._handlers.get(name)
+        if handler is None:
+            return None
+        return handler(channel, args)
+
+
+def build_router(goal_handler: Callable[[str], dict[str, Any]] | None) -> CommandRouter:
+    """The one router for the application. `goal_handler` is the planner (None = planning off)."""
+
+    registry = default_registry()
+
+    def help_command(channel: str, args: str) -> str:
+        return registry.help_text(channel)
+
+    def goal_command(channel: str, args: str) -> str:
+        if goal_handler is None:
+            return "Составление задач сейчас недоступно."
+        return goal_reply_text(goal_handler, args)
+
+    return CommandRouter(registry, {"help": help_command, "goal": goal_command})
+
+
 def default_registry() -> CommandRegistry:
     registry = CommandRegistry()
     registry.register(
@@ -84,7 +137,7 @@ def default_registry() -> CommandRegistry:
         CommandSpec(
             "goal",
             "составить задачу по цели: /goal <цель>; план ждёт вашего одобрения",
-            frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT}),
+            frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT, CHANNEL_MAIL}),
         )
     )
     return registry

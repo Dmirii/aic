@@ -15,12 +15,13 @@ from unittest.mock import patch
 import httpx
 
 from app.channels import Channel
+from app.commands import build_router
 from app.database import SQLiteStore
 from app.mail_actions import MailActionPlanner
 from app.mailru_adapter import MailruMailboxAdapter
 from app.orchestrator import Orchestrator
 from app.remote_channels import RemoteChannelService
-from app.remote_common import RemoteConversationProcessor, SlidingWindowRateLimiter
+from app.remote_common import RemoteConversationProcessor, SlidingWindowRateLimiter, pseudonymous_key
 from app.settings import Settings
 from app.telegram_adapter import TelegramBotAdapter, _clip_telegram_caption, _clip_telegram_text
 from app.tts import SpeechSynthesisUnavailable
@@ -854,7 +855,7 @@ class MailruAdapterTests(unittest.TestCase):
         )
         self.smtp_clients: list[FakeSMTP] = []
 
-    def _adapter(self, imap_factory):
+    def _adapter(self, imap_factory, *, command_router=None):
         def smtp_factory():
             client = FakeSMTP()
             self.smtp_clients.append(client)
@@ -867,7 +868,44 @@ class MailruAdapterTests(unittest.TestCase):
             imap_factory=imap_factory,
             smtp_factory=smtp_factory,
             poll_interval_seconds=10,
+            command_router=command_router,
         )
+
+    def test_goal_command_in_mail_goes_through_the_global_router_without_the_model(self) -> None:
+        self.store.set_remote_channel_state("mailru", {"uidvalidity": 77, "last_uid": 1})
+        seen: list[str] = []
+
+        def goal_handler(goal: str) -> dict:
+            seen.append(goal)
+            raise ValueError("Задача принята к сведению.")
+
+        router = build_router(goal_handler)
+        imap = FakeIMAP({1: self._plain_message(body=b"old"), 2: self._plain_message(body=b"/goal USD/RUB by Tuesdays")})
+        adapter = self._adapter(lambda: imap, command_router=router)
+        self.assertEqual(adapter.poll_once(), 1)
+        self.assertEqual(seen, ["USD/RUB by Tuesdays"])
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(len(self.smtp_clients), 1)
+        outgoing, _, recipients = self.smtp_clients[0].messages[0]
+        self.assertEqual(recipients, ["friend@example.org"])
+        self.assertIn("Задача принята к сведению.", outgoing.get_content())
+        self.assertEqual(self.store.get_remote_channel_state("mailru"), {"uidvalidity": 77, "last_uid": 2})
+        external_id = sha256("mailru:77:2".encode("ascii")).hexdigest()
+        event = self.store.get_remote_inbound_event("mailru", external_id)
+        self.assertEqual(event["status"], "sent")
+        self.assertIsNone(event["reply_text"])
+        self.assertEqual(self.store.get_history(Channel.MAILRU, pseudonymous_key("mail", "friend@example.org"), 10), [])
+
+    def test_goal_command_from_a_stranger_is_never_run(self) -> None:
+        self.store.set_remote_channel_state("mailru", {"uidvalidity": 77, "last_uid": 0})
+        seen: list[str] = []
+        router = build_router(lambda goal: seen.append(goal) or {})
+        imap = FakeIMAP({1: self._plain_message(sender="stranger@example.net", body=b"/goal anything")})
+        adapter = self._adapter(lambda: imap, command_router=router)
+        adapter.poll_once()
+        self.assertEqual(seen, [])
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.smtp_clients, [])
 
     @staticmethod
     def _plain_message(sender: str = "friend@example.org", body: bytes = b"Hello from mail.") -> dict[str, bytes]:
