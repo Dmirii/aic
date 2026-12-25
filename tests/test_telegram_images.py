@@ -14,7 +14,7 @@ import httpx
 from app.database import SQLiteStore
 from app.search_provider import ImageResult, SearchUnavailable, SearXNGSearchProvider, _is_public_https_url
 from app.settings import Settings
-from app.telegram_adapter import IMAGE_DAILY_LIMIT, TelegramBotAdapter
+from app.telegram_adapter import TelegramBotAdapter
 
 TOKEN = "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdef"
 USER_ID = 42
@@ -145,7 +145,7 @@ class TelegramImageCommandTests(unittest.TestCase):
             adapter, store, calls = self._adapter(tmp, self._images(5))
             from app.channels import Channel
 
-            for _ in range(IMAGE_DAILY_LIMIT):
+            for _ in range(Settings.from_env().image_daily_limit):
                 store.record_event("telegram_photo", Channel.TELEGRAM, "x", "sent")
             asyncio.run(adapter._process_update(self._update("/image ромашка")))
             self.assertFalse(any(method == "sendPhoto" for method, _ in calls))
@@ -176,6 +176,25 @@ class TelegramImageCommandTests(unittest.TestCase):
             asyncio.run(adapter._process_update(self._update("/image")))
             texts = [body["text"] for method, body in calls if method == "sendMessage"]
             self.assertTrue(any("Напишите запрос" in text for text in texts))
+
+
+class ImageLimitSettingsTests(unittest.TestCase):
+    def test_limits_are_read_from_env_with_defaults(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AIC_IMAGE_DAILY_LIMIT", None)
+            os.environ.pop("AIC_IMAGE_PER_COMMAND", None)
+            settings = Settings.from_env()
+            self.assertEqual((settings.image_daily_limit, settings.image_per_command), (5, 3))
+        with mock.patch.dict(os.environ, {"AIC_IMAGE_DAILY_LIMIT": "12", "AIC_IMAGE_PER_COMMAND": "2"}, clear=False):
+            settings = Settings.from_env()
+            self.assertEqual((settings.image_daily_limit, settings.image_per_command), (12, 2))
+
+    def test_invalid_limits_are_rejected(self) -> None:
+        for name, value in (("AIC_IMAGE_DAILY_LIMIT", "0"), ("AIC_IMAGE_DAILY_LIMIT", "51"),
+                            ("AIC_IMAGE_PER_COMMAND", "6"), ("AIC_IMAGE_PER_COMMAND", "много")):
+            with self.subTest(name=name, value=value), mock.patch.dict(os.environ, {name: value}, clear=False):
+                with self.assertRaises(ValueError):
+                    Settings.from_env()
 
 
 if __name__ == "__main__":
