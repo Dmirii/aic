@@ -425,7 +425,19 @@ def create_app(
     image_search = None
     if search_provider is not None and getattr(search_provider, "provider_id", None) == "searxng":
         image_search = getattr(search_provider, "search_images", None)
-    remote_channels = RemoteChannelService(settings, store, orchestrator, image_search=image_search)
+    def goal_handler(goal: str) -> dict[str, Any]:
+        return submit_goal(
+            store,
+            connector_registry,
+            goal_templates,
+            goal,
+            model=model_provider,
+            gap_limit=settings.gap_proposal_daily_limit,
+        )
+
+    remote_channels = RemoteChannelService(
+        settings, store, orchestrator, image_search=image_search, goal_handler=goal_handler
+    )
     yandex_access = yandex_access if yandex_access is not None else YandexDataAccess(settings)
     # One read-only registry for every source. Adding a connector means registering it here.
     connector_registry = ConnectorRegistry()

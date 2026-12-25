@@ -29,6 +29,7 @@ class RemoteChannelService:
         orchestrator: Orchestrator,
         *,
         image_search: Any = None,
+        goal_handler: Any = None,
     ) -> None:
         self.settings = settings
         self.store = store
@@ -47,6 +48,7 @@ class RemoteChannelService:
                     processor,
                     speech_synthesizer=speech_synthesizer,
                     image_search=image_search,
+                    goal_handler=goal_handler,
                 )
             )
         if all(
