@@ -907,6 +907,23 @@ class MailruAdapterTests(unittest.TestCase):
         self.assertEqual(self.model.calls, [])
         self.assertEqual(self.smtp_clients, [])
 
+    def test_unknown_or_unsupported_command_in_mail_is_refused_and_never_reaches_the_model(self) -> None:
+        self.store.set_remote_channel_state("mailru", {"uidvalidity": 77, "last_uid": 0})
+        router = build_router(lambda goal: {})
+        imap = FakeIMAP(
+            {
+                1: self._plain_message(body=b"/nosuch please"),
+                2: self._plain_message(body=b"/image cats"),
+            }
+        )
+        adapter = self._adapter(lambda: imap, command_router=router)
+        self.assertEqual(adapter.poll_once(), 2)
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(len(self.smtp_clients), 2)
+        for client in self.smtp_clients:
+            outgoing = client.messages[0][0]
+            self.assertIn("Команды и вложения не поддерживаются", outgoing.get_content())
+
     @staticmethod
     def _plain_message(sender: str = "friend@example.org", body: bytes = b"Hello from mail.") -> dict[str, bytes]:
         headers = (
