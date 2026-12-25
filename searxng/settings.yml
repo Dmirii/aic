@@ -8,6 +8,13 @@ use_default_settings:
       - google images
       - duckduckgo
 
+# google images is disabled by default in SearXNG; enable it explicitly so the images category exists.
+engines:
+  - name: google images
+    engine: google_images
+    shortcut: goi
+    disabled: false
+
 server:
   public_instance: false
   image_proxy: false
