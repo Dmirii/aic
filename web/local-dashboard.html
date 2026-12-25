@@ -1025,6 +1025,9 @@ async function loadWorkItems(){
     const fulls=[];
     for(const item of items){fulls.push(await workRequest(`/v1/work-items/${item.id}`));}
     workCache=fulls;
+    const waitingCount=fulls.filter((item)=>item.status==='awaiting_approval').length;
+    const tasksNav=document.querySelector('a.nav-tasks');
+    if(tasksNav)tasksNav.textContent=waitingCount?`09 / ЗАДАЧИ · ждут решения: ${waitingCount}`:'09 / ЗАДАЧИ';
     renderWorkCurrent(fulls);
     renderWorkList();
   }catch(error){setWorkStatus(`Не удалось загрузить задачи: ${error.message}`);}

@@ -145,6 +145,7 @@ class Settings:
     assistant_name: str = "Айк"
     image_daily_limit: int = 5
     image_per_command: int = 3
+    gap_proposal_daily_limit: int = 5
     searxng_base_url: str = "http://127.0.0.1:8888"
     search_max_results: int = 10
     research_max_pages: int = 5
@@ -323,6 +324,7 @@ class Settings:
             assistant_name=assistant_name,
             image_daily_limit=_positive_int("AIC_IMAGE_DAILY_LIMIT", 5, minimum=1, maximum=50),
             image_per_command=_positive_int("AIC_IMAGE_PER_COMMAND", 3, minimum=1, maximum=5),
+            gap_proposal_daily_limit=_positive_int("AIC_GAP_PROPOSAL_DAILY_LIMIT", 5, minimum=1, maximum=50),
             searxng_base_url=searxng_base_url,
             search_max_results=_positive_int("AIC_SEARCH_MAX_RESULTS", 10, minimum=1, maximum=20),
             research_max_pages=_positive_int("AIC_SEARCH_MAX_PAGES", 5, minimum=1, maximum=20),
