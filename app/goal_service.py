@@ -20,6 +20,26 @@ from .task_templates import TaskTemplate
 GOAL_MAX_CHARS = 400
 
 
+def describe_goal_result(result: dict[str, Any]) -> str:
+    """Short owner-facing text for a `/goal` outcome. Plain text, no internal codes."""
+
+    status = result.get("status")
+    if status == "awaiting_approval":
+        steps = "\n".join(f"{number}. {title}" for number, title in enumerate(result.get("steps", []), 1))
+        return (
+            f"Задача «{result.get('title', '')}» создана и ждёт вашего решения.\n"
+            f"Расписание: {result.get('schedule_label') or 'разовый запуск'}\n"
+            f"Шаги:\n{steps}\n"
+            "Ничего не выполнится, пока вы не одобрите план в дашборде (раздел «Список задач»)."
+        )
+    if status == "proposal":
+        missing = "\n".join(f"— {entry}" for entry in result.get("missing", []))
+        return f"Для этой цели не хватает блока, задача не создана.\nПредложение записано:\n{missing}"
+    if status == "proposal_limit_reached":
+        return str(result.get("message", "На сегодня предложения закончились."))
+    return "Не удалось составить план."
+
+
 def _propose(store: Any, goal: str, template_id: str | None, missing: list[str], gap_limit: int) -> dict[str, Any]:
     local_date = datetime.now().astimezone().date().isoformat()
     proposal = store.create_gap_proposal(

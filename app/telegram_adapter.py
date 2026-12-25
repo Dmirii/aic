@@ -12,6 +12,7 @@ import httpx
 
 from .channels import Channel
 from .commands import CHANNEL_TELEGRAM, default_registry, parse_command
+from .goal_service import describe_goal_result
 from .database import SQLiteStore
 from .remote_common import RemoteConversationProcessor, clip_text, pseudonymous_key
 from .search_provider import ImageResult, SearchUnavailable
@@ -67,6 +68,7 @@ class TelegramBotAdapter:
         long_poll_seconds: int = 25,
         speech_synthesizer: SpeechSynthesizer | None = None,
         image_search: Callable[[str, int], tuple[ImageResult, ...]] | None = None,
+        goal_handler: Any = None,
     ) -> None:
         if not settings.telegram_bot_token or not settings.telegram_allowed_user_ids:
             raise ValueError("Telegram token and a non-empty user allowlist are required.")
@@ -82,6 +84,7 @@ class TelegramBotAdapter:
         )
         self._image_search = image_search
         self._commands = default_registry()
+        self._goal_handler = goal_handler
         self._long_poll_seconds = max(1, min(int(long_poll_seconds), 50))
         self._owns_client = client is None
         timeout = httpx.Timeout(connect=5.0, read=self._long_poll_seconds + 10.0, write=5.0, pool=5.0)
@@ -244,6 +247,9 @@ class TelegramBotAdapter:
             if name == "image" and self._commands.supports(name, CHANNEL_TELEGRAM):
                 await self._handle_image_command(chat_id, user_id, args)
                 return True
+            if name == "goal" and self._commands.supports(name, CHANNEL_TELEGRAM):
+                await self._handle_goal_command(chat_id, args)
+                return True
         if text.lstrip().startswith("/"):
             await self._send_text(chat_id, "Команды и вложения не поддерживаются. Отправьте обычное текстовое сообщение.")
             return True
@@ -394,6 +400,23 @@ class TelegramBotAdapter:
             )
         response.raise_for_status()
         raise ValueError("Telegram did not accept the voice reply.")
+
+    async def _handle_goal_command(self, chat_id: int, goal: str) -> None:
+        if not goal:
+            await self._send_text(chat_id, "Напишите цель после команды, например: /goal курс USD/RUB по вторникам")
+            return
+        if self._goal_handler is None:
+            await self._send_text(chat_id, "Составление задач сейчас недоступно.")
+            return
+        try:
+            result = await asyncio.to_thread(self._goal_handler, goal)
+        except ValueError as exc:
+            await self._send_text(chat_id, str(exc))
+            return
+        except Exception:  # noqa: BLE001 - the owner gets a safe message, never a trace
+            await self._send_text(chat_id, "Не удалось составить план. Попробуйте позже.")
+            return
+        await self._send_text(chat_id, describe_goal_result(result))
 
     async def _handle_image_command(self, chat_id: int, user_id: int, query: str) -> None:
         if not query:
