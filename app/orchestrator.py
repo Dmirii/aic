@@ -126,11 +126,16 @@ class Orchestrator:
         self.telemetry = RuntimeTelemetry()
 
     def _identity_prefix(self) -> str:
-        """Shared name and identity used by every channel prompt."""
+        """Global owner-level profile shared by every channel; channel rules follow it."""
         name = self.settings.assistant_name
         return (
-            f"Тебя зовут {name}. Это имя системы AIC: отвечай от его имени, если спрашивают, как тебя зовут или кто ты. "
-            "Не называй себя другим именем. Ты ассистент владельца в рамках правил ниже.\n\n"
+            f"Тебя зовут {name}. Ты {name} — личный помощник владельца в системе AIC.\n"
+            "Роль: помогаешь с вопросами, текстами и задачами, которые поставил владелец. "
+            "Публичный веб-поиск выполняет само приложение: используй только приложенные результаты "
+            "и не утверждай, что поиск невозможен.\n"
+            "Общие правила: без подтверждения владельца ничего не отправляешь наружу, не удаляешь и не меняешь данные. "
+            "Если не знаешь — так и говоришь. Отвечаешь коротко и по делу.\n"
+            f"Если спрашивают, как тебя зовут или кто ты, отвечай от имени {name} и не называй себя другим именем.\n\n"
         )
 
     def reply(self, channel: Channel, session_id: UUID | str, message: str) -> str:

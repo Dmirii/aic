@@ -62,6 +62,9 @@ class AssistantNameTests(unittest.TestCase):
             self.assertEqual(len(prompts), 3)
             for prompt in prompts:
                 self.assertTrue(prompt.startswith("Тебя зовут Тимофей."), prompt[:80])
+                self.assertIn("Роль: помогаешь", prompt)
+                self.assertIn("Общие правила:", prompt)
+                self.assertIn("Ты Тимофей", prompt)
 
 
 if __name__ == "__main__":
