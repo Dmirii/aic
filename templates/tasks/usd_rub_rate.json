@@ -1,0 +1,28 @@
+{
+  "id": "usd_rub_rate",
+  "title": "Курс USD/RUB по данным ЦБ РФ",
+  "keywords": ["usd", "доллар", "usd/rub"],
+  "schedule_default_time": "09:00",
+  "steps": [
+    {
+      "title": "Найти курс USD/RUB (ЦБ РФ)",
+      "action_kind": "source.read_connector",
+      "params": {"connector_id": "cbr-rates", "action": "rate", "currency": "USD"}
+    },
+    {
+      "title": "Сохранить курс в память задачи",
+      "action_kind": "memory.task_write",
+      "params": {"key": "usd_rub", "connector_id": "cbr-rates", "action": "rate"}
+    },
+    {
+      "title": "Отправить владельцу в Telegram",
+      "action_kind": "external.send_message",
+      "params": {
+        "connector_id": "telegram-owner",
+        "action": "send",
+        "chat_id": "owner",
+        "template": "Курс USD/RUB: {usd_rub[rate_rub]} руб."
+      }
+    }
+  ]
+}

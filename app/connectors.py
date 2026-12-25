@@ -116,6 +116,24 @@ class ConnectorRegistry:
     def has(self, connector_id: str) -> bool:
         return connector_id in self._connectors
 
+    def is_available(self, connector_id: str) -> bool:
+        """Registered and currently usable. A failing check counts as unavailable."""
+
+        connector = self._connectors.get(connector_id)
+        if connector is None:
+            return False
+        try:
+            return bool(connector.available())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def owner_chat_id(self, connector_id: str | None) -> int | None:
+        """The single owner chat of a channel connector; None when it is not unambiguous."""
+
+        connector = self._connectors.get(connector_id or "")
+        ids = getattr(connector, "allowed_chat_ids", frozenset())
+        return next(iter(ids)) if len(ids) == 1 else None
+
     def describe(self) -> list[dict[str, Any]]:
         """Owner-facing status. Availability is a live check; no secrets or hosts are shown."""
 

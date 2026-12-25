@@ -1,0 +1,174 @@
+"""Phase 4: `/goal` hybrid planning. Templates set the plan; the model only chooses; code checks."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from app.connectors import ConnectorRegistry, TelegramOwnerConnector, cbr_rates_connector
+from app.database import SQLiteStore
+from app.goal_planner import plan_goal
+from app.goal_service import submit_goal
+from app.task_templates import DEFAULT_TEMPLATES_DIR, load_templates
+
+OWNER_CHAT = 111
+GOAL = "курс USD/RUB по вторникам"
+
+
+class _Model:
+    def __init__(self, reply: str | None = None, available: bool = True, error: bool = False) -> None:
+        self.reply = reply
+        self.available = available
+        self.error = error
+
+    def model_available(self) -> bool:
+        return self.available
+
+    def chat(self, messages):
+        if self.error:
+            raise RuntimeError("model down")
+        return self.reply
+
+
+def _registry(*, telegram: bool = True, owner_ids: frozenset[int] = frozenset({OWNER_CHAT})) -> ConnectorRegistry:
+    registry = ConnectorRegistry()
+    registry.register(cbr_rates_connector(lambda url: b""))
+    if telegram:
+        registry.register(TelegramOwnerConnector(lambda chat, text: None, owner_ids, lambda: True))
+    return registry
+
+
+class TemplateLoadTests(unittest.TestCase):
+    def test_shipped_template_is_valid(self) -> None:
+        templates = load_templates(DEFAULT_TEMPLATES_DIR)
+        self.assertIn("usd_rub_rate", templates)
+        self.assertEqual(len(templates["usd_rub_rate"].steps), 3)
+
+    def _write(self, directory: Path, data: dict) -> None:
+        (directory / "t.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def test_unknown_action_is_rejected(self) -> None:
+        base = {"id": "bad_template", "title": "Плохой", "keywords": ["x"],
+                "steps": [{"title": "Шаг", "action_kind": "shell.exec", "params": {}}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write(Path(tmp), base)
+            with self.assertRaises(ValueError):
+                load_templates(Path(tmp))
+
+    def test_bad_id_and_unknown_field_are_rejected(self) -> None:
+        good_step = [{"title": "Шаг", "action_kind": "journal.write", "params": None}]
+        for data in (
+            {"id": "Bad-Id", "title": "T", "keywords": ["x"], "steps": good_step},
+            {"id": "good_one", "title": "T", "keywords": ["x"], "steps": good_step, "extra": 1},
+        ):
+            with self.subTest(data=data), tempfile.TemporaryDirectory() as tmp:
+                self._write(Path(tmp), data)
+                with self.assertRaises(ValueError):
+                    load_templates(Path(tmp))
+
+
+class PlanningTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.templates = load_templates(DEFAULT_TEMPLATES_DIR)
+
+    def test_rules_read_time_and_weekdays_from_text(self) -> None:
+        plan = plan_goal(GOAL, self.templates, None)
+        self.assertEqual(plan.template.template_id, "usd_rub_rate")
+        self.assertEqual((plan.time, plan.weekdays, plan.source), ("09:00", [2], "rules"))
+
+    def test_valid_model_choice_is_used(self) -> None:
+        reply = '{"template": "usd_rub_rate", "time": "18:30", "weekdays": [5, 1]}'
+        plan = plan_goal(GOAL, self.templates, _Model(reply))
+        self.assertEqual((plan.time, plan.weekdays, plan.source), ("18:30", [1, 5], "model"))
+
+    def test_bad_model_answers_fall_back_to_rules(self) -> None:
+        for model in (
+            _Model("не JSON"),
+            _Model('{"template": "shell_exec", "time": null, "weekdays": null}'),
+            _Model(error=True),
+            _Model('{"template": "usd_rub_rate"}', available=False),
+        ):
+            with self.subTest(model=model.reply, available=model.available, error=model.error):
+                plan = plan_goal(GOAL, self.templates, model)
+                self.assertEqual((plan.source, plan.time, plan.weekdays), ("rules", "09:00", [2]))
+
+    def test_model_with_invalid_time_keeps_text_time(self) -> None:
+        reply = '{"template": "usd_rub_rate", "time": "25:99", "weekdays": null}'
+        plan = plan_goal("курс USD/RUB в 18:15", self.templates, _Model(reply))
+        self.assertEqual((plan.source, plan.time), ("model", "18:15"))
+
+    def test_no_template_gives_none(self) -> None:
+        self.assertIsNone(plan_goal("испеки пиццу", self.templates, None))
+
+
+class GoalServiceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = SQLiteStore(Path(tmp.name) / "assistant.sqlite3")
+        self.store.initialize()
+        self.templates = load_templates(DEFAULT_TEMPLATES_DIR)
+
+    def _submit(self, goal: str = GOAL, *, registry=None, gap_limit: int = 5, model=None) -> dict:
+        return submit_goal(
+            self.store,
+            registry or _registry(),
+            self.templates,
+            goal,
+            model=model,
+            gap_limit=gap_limit,
+        )
+
+    def test_full_plan_waits_for_owner_approval(self) -> None:
+        result = self._submit()
+        self.assertEqual(result["status"], "awaiting_approval")
+        self.assertEqual(result["requested_level"], 3)
+        self.assertEqual(result["schedule_label"], "вт в 09:00")
+        self.assertEqual(len(result["steps"]), 3)
+        item = self.store.get_work_item(result["work_item_id"])
+        self.assertEqual(item["origin"], "aic")
+        self.assertEqual(item["status"], "awaiting_approval")
+        self.assertEqual(item["approved_level"], 0)
+        self.assertEqual(len(item["pending_approvals"]), 1)
+
+    def test_owner_approval_activates_the_task(self) -> None:
+        result = self._submit()
+        approval = self.store.get_work_item(result["work_item_id"])["pending_approvals"][0]
+        self.store.decide_owner_approval(approval["id"], True)
+        item = self.store.get_work_item(result["work_item_id"])
+        self.assertEqual((item["status"], item["approved_level"]), ("active", 3))
+
+    def test_missing_block_gives_proposal_not_task(self) -> None:
+        result = self._submit(registry=_registry(telegram=False))
+        self.assertEqual(result["status"], "proposal")
+        self.assertTrue(any("telegram-owner" in entry for entry in result["missing"]))
+        self.assertEqual(self.store.list_work_items(), [])
+
+    def test_ambiguous_owner_chat_gives_proposal(self) -> None:
+        result = self._submit(registry=_registry(owner_ids=frozenset({OWNER_CHAT, 222})))
+        self.assertEqual(result["status"], "proposal")
+        self.assertEqual(self.store.list_work_items(), [])
+
+    def test_unknown_goal_gives_proposal(self) -> None:
+        result = self._submit("испеки пиццу")
+        self.assertEqual(result["status"], "proposal")
+        self.assertTrue(any("шаблон" in entry for entry in result["missing"]))
+        self.assertEqual(self.store.list_work_items(), [])
+
+    def test_gap_proposals_respect_daily_limit(self) -> None:
+        first = self._submit("испеки пиццу", gap_limit=1)
+        second = self._submit("налей чай", gap_limit=1)
+        self.assertEqual(first["status"], "proposal")
+        self.assertEqual(second["status"], "proposal_limit_reached")
+
+    def test_empty_or_long_goal_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            self._submit("   ")
+        with self.assertRaises(ValueError):
+            self._submit("а" * 401)
+
+
+if __name__ == "__main__":
+    unittest.main()

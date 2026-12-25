@@ -22,7 +22,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .channels import Channel
 from .database import SQLiteStore
+from .goal_service import submit_goal
 from .model_provider import ModelProvider
+from .task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 from .startup_notice import StartupSnapshot, build_startup_notice, send_startup_notice
 from .artifacts import ArtifactStore
 from .task_policy import Decision, decide
@@ -302,6 +304,12 @@ class WorkStepCreate(BaseModel):
     params: dict[str, Any] | None = None
 
 
+class GoalCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    goal: str = Field(min_length=1, max_length=400)
+
+
 class WorkScheduleSet(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -421,6 +429,7 @@ def create_app(
     yandex_access = yandex_access if yandex_access is not None else YandexDataAccess(settings)
     # One read-only registry for every source. Adding a connector means registering it here.
     connector_registry = ConnectorRegistry()
+    goal_templates = load_templates(DEFAULT_TEMPLATES_DIR)
     if search_provider is not None:
         connector_registry.register(search_provider_connector(search_provider))
     connector_registry.register(
@@ -1226,6 +1235,20 @@ def create_app(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         store.add_journal_entry("work_schedule", "Расписание выключено" if body.time is None else f"Расписание: {body.time}")
         return updated or {}
+
+    @app.post("/v1/goals", status_code=201)
+    def create_goal(body: GoalCreate) -> dict[str, Any]:
+        try:
+            return submit_goal(
+                store,
+                connector_registry,
+                goal_templates,
+                body.goal,
+                model=model_provider,
+                gap_limit=settings.gap_proposal_daily_limit,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/v1/connectors")
     def list_connectors() -> dict[str, Any]:
