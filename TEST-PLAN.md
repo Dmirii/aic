@@ -121,6 +121,12 @@ See [`STATUS-MONITOR.md`](STATUS-MONITOR.md) for the owner-controlled manual pro
 3. The current projection intentionally includes coarse service/model/Telegram/Mail.ru/Yandex Mail/Yandex Disk/SearXNG states and a 15-minute-rounded UTC timestamp, but no counters or Yandex identifiers/content. If a safe counter is later desired, decide the exact allowlist first and test it separately.
 4. The owner has not selected a publication workflow. The page's download is manual; the snapshot is public, may remain in Git history, and must not be uploaded automatically or with a token until the owner explicitly chooses a workflow. The preferred presentation/update cadence is about twice daily; no scheduler is configured. No public Pages deployment or tablet-browser visual check has yet been performed.
 
+## Phase I — Telegram additions, autostart and owner-side stage 0 checks (2026-12-24)
+
+- Automated: 359 tests (`python -m unittest discover -s tests -t .`) including `test_startup_notice`, `test_telegram_images`, `test_speech_text`, `test_identity_prompt`, and stage 0 `test_work_stage0`.
+- Owner machine (stage 0 scenarios): step `done`, self-change `held` without blocking the queue, money budget `blocked` (`money_budget_required`), kill switch `disabled`, restart during a step → task `paused` / `interrupted_by_restart`, step `failed` without re-run. `ollama ps` showed `qwen3.5:9b` at `100% CPU`.
+- Pending owner checks: dashboard labels for `blocked`, `held`, `failed`, `done`; the 300 s background timeout decision; autostart after a real reboot with VPN and Docker (checklist 6a).
+
 ## Pass criteria and reporting
 
 Work-registry and cycle results are reported with the checklist in `docs/windows-checklist.md`, section 7.
