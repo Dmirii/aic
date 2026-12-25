@@ -695,7 +695,7 @@ class CoreTests(unittest.TestCase):
                         "private status task title marker",
                     ):
                         self.assertNotIn(marker, rendered)
-                    self.assertIn("Состояние и нагрузка", page.text)
+                    self.assertIn("Состояние и детали", page.text)
                     self.assertIn("Скачать обезличенный статус", page.text)
                     self.assertIn("aic.public-status", preview.text)
                     self.assertIn("Открыть JSON-файл статуса", preview.text)
