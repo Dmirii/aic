@@ -60,7 +60,38 @@ git pull
 
 - [ ] Telegram и Mail.ru отвечают как прежде. Изменения в каналах не должны ломать их ответы.
 - [ ] Внешние действия уровня 2 не выполняются без одобренной задачи.
+- [ ] `/image <запрос>` присылает до 3 фото; на шестой фото за сутки команда отвечает про лимит.
+- [ ] Голосовой ответ не произносит эмодзи и символы разметки.
 
-## 7. Что сообщить после проверки
+## 6a. Автозапуск после перезагрузки (владелец, один раз)
+
+Все пути ниже — относительно вашей папки пользователя (`%USERPROFILE%`). Не используйте `schtasks` без прав администратора: достаточно ярлыка в папке автозагрузки.
+
+- [ ] Создайте файл `%USERPROFILE%\aic-autostart.ps1`. Скрипт ждёт появления VPN-адаптера, затем 15 секунд, затем запускает `run.ps1`. Имя адаптера узнайте командой `Get-NetAdapter | Where-Object Status -eq Up`; в примере подставьте своё вместо `<имя адаптера VPN>`:
+
+```powershell
+$deadline = (Get-Date).AddSeconds(300)
+while ((Get-Date) -lt $deadline) {
+    $vpn = Get-NetAdapter -Name '<имя адаптера VPN>' -ErrorAction SilentlyContinue
+    if ($vpn -and $vpn.Status -eq 'Up') { break }
+    Start-Sleep -Seconds 10
+}
+Start-Sleep -Seconds 15
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\local-assistant-core\run.ps1"
+```
+
+- [ ] В папке автозагрузки (`shell:startup`) создайте `aic-server.cmd`:
+
+```bat
+@echo off
+powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%USERPROFILE%\aic-autostart.ps1"
+```
+
+- [ ] Ollama запускается при входе (ярлык в `shell:startup` или настройка приложения).
+- [ ] Docker Desktop: Settings → General → включить «Start Docker Desktop when you sign in». Контейнер SearXNG перезапускается сам: `docker update --restart unless-stopped <имя контейнера>`; имя смотрите в `docker ps -a`.
+- [ ] `.env` содержит `AIC_TELEGRAM_STARTUP_NOTICE=true`, если нужно уведомление при старте.
+- [ ] После перезагрузки подождите 1–2 минуты и выполните `Invoke-RestMethod "http://127.0.0.1:8000/v1/work-cycle"` (ожидается `enabled True`, `runner_running True`) и `Test-NetConnection 127.0.0.1 -Port 8888` (ожидается `True`).
+
+## 7. Что сообщить после проверки## 7. Что сообщить после проверки
 
 Передайте результаты в чат: какие пункты прошли, какие нет, и текст ошибок, если были. Не отправляйте содержимое `.env`, токены и адреса аккаунтов.

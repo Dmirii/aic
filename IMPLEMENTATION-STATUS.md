@@ -47,6 +47,22 @@ The accessible Arena copy is still a development workspace. The Windows target i
 - Dashboard block «Задачи» (section 09: mode card, creation wizard, task tree); architecture panel states the cycle is off by default.
 - Owner decision 2026-12-22: per-action approval for external messages and publishing inside an approved level was removed; spending remains a separate owner decision.
 
+## Telegram, voice, identity and autostart (2026-12-24)
+
+- Opt-in startup notice (`AIC_TELEGRAM_STARTUP_NOTICE=true`, default off): after the server starts, the owner receives one message in the Telegram allowlist with blocks «Сервер», «Модель», «Задачи» and «Внимание». It contains counters and states only, no chat text, files, tokens or addresses. A failed send is logged and never stops the server.
+- Telegram `/image <запрос>` (owner allowlist only, private chat): searches public images through the local SearXNG `images` category, keeps only https image URLs that are not IP literals or localhost, and sends up to 3 photos per command. Telegram loads the image URL itself; the caption contains the title and the source page. The daily limit is 5 photos successfully sent in a rolling 24 hours, counted from metadata-only audit events (`telegram_photo`, outcome `sent`); failed uploads are recorded as `failed` and do not consume the limit. The command bypasses the model and does not store query text.
+- Voice replies (Windows speech and Piper): emoji, pictographic symbols and Markdown markers (`*`, `**`, `#`, backticks, `~~`, `__`) are removed before synthesis. Text messages in the chat are unchanged.
+- Shared assistant identity: `AIC_ASSISTANT_NAME` (default `AIC`, 1–40 characters: letters, digits, space, dot, dash) is prepended to the local, Telegram and Mail.ru system prompts, so the assistant answers to the same name in every channel.
+- Windows autostart after reboot is an owner-machine setup, not application code. Procedure in [`docs/windows-checklist.md`](docs/windows-checklist.md) section 6a. The application only needs the `AIC_ASSISTANT_NAME` and `AIC_TELEGRAM_STARTUP_NOTICE` variables, which are allowlisted in `run.ps1`.
+
+## Planned, not implemented
+
+- Computer restart through Telegram: owner agreed in principle on 2026-12-24. Required safeguards: owner-only allowlisted ID, explicit confirmation in Telegram before action, one fixed restart command with no free text, audit record, and no automatic execution by the agent. Not started.
+- Stage 1 of the roadmap (live Windows run, lock file and CI, backups, night background tasks) is still owner-side work.
+- Stage 2: a background task time limit of 300 s is not implemented. `OLLAMA_TIMEOUT_SECONDS` (default 180 s) limits one model request only. The owner has to decide on the limit before stage 2 starts.
+- Dashboard check of the step status labels (`blocked`, `held`, `failed`, `done`) is pending owner confirmation.
+- Stage 6: MCP servers one at a time, only after measured benefit (see the roadmap).
+
 ## Verification
 
 See [`TEST-PLAN.md`](TEST-PLAN.md) for the full status matrix and staged Windows/Telegram/Mail.ru checks.
