@@ -919,6 +919,17 @@ function workPreview(item){
   });
   return box;
 }
+function workRecentLines(item){
+  const lines=[];
+  for(const approval of item.pending_approvals||[])lines.push(`ждёт вашего решения: ${approval.summary}`);
+  const finished=(item.steps||[]).filter((step)=>['done','failed','blocked','held'].includes(step.status)).slice(-5);
+  for(const step of finished){
+    const firstLine=(step.result_text||'').split('\n')[0].slice(0,160);
+    lines.push(`шаг ${step.position+1} «${step.title}»: ${workStepLabels[step.status]||step.status}${firstLine?` — ${firstLine}`:''}`);
+  }
+  if(item.updated_at)lines.push(`последнее изменение: ${item.updated_at}`);
+  return lines.slice(-5);
+}
 function renderWorkItem(item,taskNo){
   taskNo=taskNo||1;
   const node=workEl('article','work-node');
@@ -937,6 +948,12 @@ function renderWorkItem(item,taskNo){
   children.appendChild(workEl('div','small',`${workOriginLabels[item.origin]||item.origin} · ${workLevelLabels[item.approved_level||item.requested_level]||''}`));
   children.appendChild(workEl('div','small',`Цель: ${item.goal}`));
   children.appendChild(workEl('div','work-next',`Что дальше: ${workNextStep(item)}`));
+  const recent=workEl('div','small work-recent');recent.appendChild(workEl('strong',null,'Последние события'));
+  const recentLines=workRecentLines(item);
+  if(!recentLines.length)recent.appendChild(workEl('div','small','Событий пока нет.'));
+  for(const line of recentLines)recent.appendChild(workEl('div','small',line));
+  const historyLink=workEl('a',null,'Вся история →');historyLink.href='#journal-panel';recent.appendChild(historyLink);
+  children.appendChild(recent);
   if((item.pending_approvals||[]).length)children.appendChild(workPreview(item));
   for(const approval of item.pending_approvals||[]){
     const r=workEl('div','small',`Нужно решение владельца: ${approval.summary}`);
