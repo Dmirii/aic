@@ -87,11 +87,18 @@ def is_known_action(kind: str) -> bool:
     return kind in ACTION_RULES or kind in SELF_CHANGE_KINDS
 
 
-def decide(kind: str, approved_level: int, action_approved: bool = False) -> Decision:
+def decide(
+    kind: str,
+    approved_level: int,
+    action_approved: bool = False,
+    owner_self_send: bool = False,
+) -> Decision:
     """Return the policy decision for one planned step.
 
     ``approved_level`` is 0 until the owner approves the global task's scope.
     ``action_approved`` is true only for a one-time owner approval of this step.
+    ``owner_self_send`` is true for a message to the owner's own Telegram account while
+    the owner setting allows it; such a message needs only draft-level task scope.
     """
 
     if kind in SELF_CHANGE_KINDS:
@@ -101,7 +108,10 @@ def decide(kind: str, approved_level: int, action_approved: bool = False) -> Dec
         return Decision.DENY
     if approved_level <= 0:
         return Decision.OWNER_APPROVAL  # the task scope itself is not approved yet
-    if approved_level < rule.min_level:
+    min_level = rule.min_level
+    if kind == "external.send_message" and owner_self_send:
+        min_level = TaskLevel.DRAFT
+    if approved_level < min_level:
         return Decision.DENY  # the task was approved for a lower level
     if rule.per_action_approval and not action_approved:
         return Decision.OWNER_APPROVAL

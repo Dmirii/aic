@@ -404,6 +404,15 @@ def _validate_checkpoint(checkpoint: dict[str, Any]) -> str:
     return encoded
 
 
+
+def _is_owner_self_send(step: Any) -> bool:
+    """True only for a stored step that the connector marked as a send to the owner."""
+    try:
+        params = json.loads(step["params_json"] or "{}")
+    except (TypeError, ValueError):
+        return False
+    return isinstance(params, dict) and params.get("self") is True
+
 class SQLiteStore:
     """Local AIC state store.
 
@@ -2667,7 +2676,9 @@ class SQLiteStore:
                 connection.execute("DELETE FROM work_items WHERE id = ?", (work_item_id,))
         return files
 
-    def authorize_step(self, work_item_id: str, step_id: str) -> dict[str, Any] | None:
+    def authorize_step(
+        self, work_item_id: str, step_id: str, self_send_enabled: bool = False
+    ) -> dict[str, Any] | None:
         """Single policy gate for one planned step. Executes nothing.
 
         The read and the write run under one write lock, so two ticks can never
@@ -2677,7 +2688,9 @@ class SQLiteStore:
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
-                result = self._authorize_step_locked(connection, work_item_id, step_id)
+                result = self._authorize_step_locked(
+                    connection, work_item_id, step_id, self_send_enabled
+                )
                 connection.commit()
                 return result
             except Exception:
@@ -2685,7 +2698,11 @@ class SQLiteStore:
                 raise
 
     def _authorize_step_locked(
-        self, connection: sqlite3.Connection, work_item_id: str, step_id: str
+        self,
+        connection: sqlite3.Connection,
+        work_item_id: str,
+        step_id: str,
+        self_send_enabled: bool = False,
     ) -> dict[str, Any] | None:
         from .task_policy import Decision, decide
 
@@ -2713,7 +2730,13 @@ class SQLiteStore:
                WHERE step_id = ? AND kind = 'action' AND status = 'approved' LIMIT 1""",
             (step_id,),
         ).fetchone()
-        decision = decide(step["action_kind"], item["approved_level"], approved is not None)
+        owner_self_send = bool(self_send_enabled) and _is_owner_self_send(step)
+        decision = decide(
+            step["action_kind"],
+            item["approved_level"],
+            approved is not None,
+            owner_self_send=owner_self_send,
+        )
         reason = "outside_policy"
         # Spending needs an owner-set money budget for the task; the default is 0.
         if decision is Decision.ALLOW and step["action_kind"] == "spend.any" and item["money_budget"] <= 0:

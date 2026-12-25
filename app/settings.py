@@ -137,6 +137,7 @@ class Settings:
     remote_max_messages_per_minute: int = 6
     telegram_voice_replies_enabled: bool = False
     telegram_startup_notice_enabled: bool = False
+    telegram_self_send_enabled: bool = True
     tts_engine: str = "sapi"
     piper_binary: str = "piper"
     piper_voice: str | None = None
@@ -190,6 +191,7 @@ class Settings:
         telegram_voice_replies_enabled = _boolean("AIC_TELEGRAM_VOICE_REPLIES_ENABLED", False)
         if telegram_voice_replies_enabled and not telegram_bot_token:
             raise ValueError("AIC_TELEGRAM_VOICE_REPLIES_ENABLED requires a configured Telegram bot and user allowlist")
+        telegram_self_send_enabled = _boolean("AIC_TELEGRAM_SELF_SEND_ENABLED", True)
         telegram_startup_notice_enabled = _boolean("AIC_TELEGRAM_STARTUP_NOTICE", False)
         if telegram_startup_notice_enabled and not telegram_bot_token:
             raise ValueError("AIC_TELEGRAM_STARTUP_NOTICE requires a configured Telegram bot and user allowlist")
@@ -316,6 +318,7 @@ class Settings:
             ),
             telegram_voice_replies_enabled=telegram_voice_replies_enabled,
             telegram_startup_notice_enabled=telegram_startup_notice_enabled,
+            telegram_self_send_enabled=telegram_self_send_enabled,
             tts_engine=tts_engine,
             piper_binary=piper_binary,
             piper_voice=piper_voice,

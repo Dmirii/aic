@@ -226,6 +226,12 @@ class ConnectorRegistry:
         ]
         return kinds
 
+    @property
+    def self_send_enabled(self) -> bool:
+        """Owner setting: messages to the owner's own Telegram need no per-task confirmation."""
+        connector = self._connectors.get("telegram-owner")
+        return bool(getattr(connector, "self_send_enabled", False))
+
     def check_step(self, action_kind: str, params: dict[str, Any] | None) -> dict[str, Any] | None:
         """Validate step parameters at creation time. Returns canonical params or None."""
 
@@ -271,6 +277,8 @@ class ConnectorRegistry:
             if isinstance(chat_id, bool) or not isinstance(chat_id, int) or chat_id not in allowed:
                 raise ValueError("Recipient is not on the owner's allowlist.")
             canonical["chat_id"] = chat_id
+            # Every recipient of this connector is an allowlisted owner account.
+            canonical["self"] = True
             template = _text_param(params, "template", MAX_MESSAGE_CHARS)
             # Only {key[field]} placeholders are allowed; no attributes, indexes or format specs.
             if "{" in _PLACEHOLDER_RE.sub("", template) or "}" in _PLACEHOLDER_RE.sub("", template):
@@ -373,9 +381,11 @@ class TelegramOwnerConnector:
         send_text: Callable[[int, str], None],
         allowed_chat_ids: frozenset[int],
         is_configured: Callable[[], bool],
+        self_send_enabled: bool = False,
     ) -> None:
         self.spec = ConnectorSpec("telegram-owner", "Telegram (только владелец)", "channel", frozenset({SEND_ACTION}))
         self.allowed_chat_ids = frozenset(allowed_chat_ids)
+        self.self_send_enabled = bool(self_send_enabled)
         self._send_text = send_text
         self._is_configured = is_configured
 
