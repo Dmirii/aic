@@ -142,6 +142,7 @@ class Settings:
     piper_voice: str | None = None
     telegram_web_search_enabled: bool = False
     search_provider_id: str = "disabled"
+    assistant_name: str = "AIC"
     searxng_base_url: str = "http://127.0.0.1:8888"
     search_max_results: int = 10
     research_max_pages: int = 5
@@ -271,6 +272,9 @@ class Settings:
             )
 
         search_provider_id = os.getenv("AIC_SEARCH_PROVIDER", "disabled").strip().lower() or "disabled"
+        assistant_name = os.getenv("AIC_ASSISTANT_NAME", "AIC").strip() or "AIC"
+        if re.fullmatch(r"[^\W_][\w .\-]{0,39}", assistant_name) is None:
+            raise ValueError("AIC_ASSISTANT_NAME must be 1-40 characters: letters, digits, spaces, dot or dash.")
         if search_provider_id not in {"disabled", "searxng"}:
             raise ValueError("AIC_SEARCH_PROVIDER must be disabled or searxng")
         searxng_base_url = _loopback_http_url("AIC_SEARXNG_BASE_URL", "http://127.0.0.1:8888")
@@ -314,6 +318,7 @@ class Settings:
             piper_voice=piper_voice,
             telegram_web_search_enabled=telegram_web_search_enabled,
             search_provider_id=search_provider_id,
+            assistant_name=assistant_name,
             searxng_base_url=searxng_base_url,
             search_max_results=_positive_int("AIC_SEARCH_MAX_RESULTS", 10, minimum=1, maximum=20),
             research_max_pages=_positive_int("AIC_SEARCH_MAX_PAGES", 5, minimum=1, maximum=20),
