@@ -59,4 +59,4 @@ if (-not $ready) {
 
 Write-Host 'SearXNG is responding locally at http://127.0.0.1:8888/.'
 Write-Host 'AIC remains search-disabled until AIC_SEARCH_PROVIDER=searxng is added to the project .env and AIC is restarted.'
-Write-Host 'The configured upstream allowlist is Google + DuckDuckGo. No public SearXNG instance or paid AIC search API is configured.'
+Write-Host 'The configured upstream allowlist is Google, Google Images, Bing Images and DuckDuckGo. No public SearXNG instance or paid AIC search API is configured.'
