@@ -50,8 +50,6 @@ def _clip_telegram_caption(value: str, maximum_utf16_units: int = 1024) -> str:
     return "".join(kept).rstrip() + "…"
 
 
-IMAGE_DAILY_LIMIT = 5
-IMAGE_PER_COMMAND = 3
 IMAGE_QUERY_MAX_CHARS = 200
 
 
@@ -404,14 +402,15 @@ class TelegramBotAdapter:
         used = await asyncio.to_thread(
             self._store.count_outcome_events_since, "telegram_photo", Channel.TELEGRAM, "sent", since
         )
-        remaining = IMAGE_DAILY_LIMIT - used
+        daily_limit = self._settings.image_daily_limit
+        remaining = daily_limit - used
         if remaining <= 0:
             await self._send_text(
                 chat_id,
-                f"Лимит картинок на сутки исчерпан ({IMAGE_DAILY_LIMIT} из {IMAGE_DAILY_LIMIT}). Попробуйте позже.",
+                f"Лимит картинок на сутки исчерпан ({daily_limit} из {daily_limit}). Попробуйте позже.",
             )
             return
-        target = min(remaining, IMAGE_PER_COMMAND)
+        target = min(remaining, self._settings.image_per_command)
         try:
             candidates = await asyncio.to_thread(self._image_search, query, target + 3)
         except SearchUnavailable:
