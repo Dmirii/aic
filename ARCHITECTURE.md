@@ -36,7 +36,7 @@ OllamaClient
 
 Orchestrator → JSON planner (только последнее сообщение)
   → SearXNGSearchProvider (POST, loopback-only)
-  → SearXNG → Google + DuckDuckGo (точный engine allowlist)
+  → SearXNG → Google, Google Images, Bing Images, DuckDuckGo (точный engine allowlist)
   → максимум 10 результатов → SafeHTTPSFetcher (максимум 5 страниц)
   → ephemeral untrusted evidence → Ollama → локальный ответ + URL/snippets
 ```
@@ -163,7 +163,7 @@ WorkCycleRunner (фон, только при включённом цикле, п
 | `app/database.py` | SQLite-профиль, память, FTS знаний и сообщений, журнал, задачи, backup, корни и remote channel state/outbox | Schema v5; FTS сообщения поддерживается триггерами, remote-секреты не хранятся, event/session IDs псевдонимизируются |
 | `app/settings.py` | Локальная конфигурация Ollama, файлов, каналов, поиска и Yandex | Валидирует два независимых Yandex opt-in блока, ограниченный IMAP host, обязательную полноту env-конфигурации; пароли `repr=False` |
 | `app/local_files.py` | Проверка корня, ограниченный обход, безопасное чтение и редактирование файлов | Локальный адаптер; содержание читается только при ручном сканировании разрешённого корня и явном запросе предпросмотра |
-| `searxng/` | Необязательный официальный SearXNG контейнер, конфигурация upstream allowlist и Windows start/stop scripts | Не устанавливается автоматически; SearXNG binds to `127.0.0.1:8888`, Google + DuckDuckGo only; owner must install Docker Desktop and start manually |
+| `searxng/` | Необязательный официальный SearXNG контейнер, конфигурация upstream allowlist и Windows start/stop scripts | Не устанавливается автоматически; SearXNG binds to `127.0.0.1:8888`, Google, Google Images, Bing Images and DuckDuckGo only; owner must install Docker Desktop and start manually |
 | `app/channels.py` | Идентификаторы каналов | Enum включает `local`, `telegram`, `xiaozhi`, `mailru`; наличие enum само по себе не означает адаптер |
 | `app/remote_channels.py`, `app/remote_common.py` | Lifespan и общая текстовая обработка, rate limit, дедупликация; отдельный opt-in Telegram search route | Telegram/Mail.ru запускаются только при локальной полной конфигурации; Telegram search additionally requires explicit intent and `AIC_TELEGRAM_WEB_SEARCH_ENABLED=true`; токены в статус не включаются |
 | `app/telegram_adapter.py` | Bot API long polling, личный чат allowlist, текстовый ответ или опциональный voice note; отдельный voice_diagnostic | Без webhook; входные вложения, команды, файлы и общие инструменты не принимаются; диагностика не попадает в public status |
@@ -209,7 +209,7 @@ Application services / Orchestrator
   ├─ ModelProvider ─────────────── Ollama / другой провайдер
   ├─ ConversationRepository ────── SQLite / другая реализация
   ├─ WebResearch (local chat; Telegram only by separate opt-in + explicit intent)
-  │      ─ typed planner → SearXNG (loopback) → Google + DuckDuckGo allowlist
+  │      ─ typed planner → SearXNG (loopback) → Google, Google Images, Bing Images, DuckDuckGo allowlist
   │      ─ SafeHTTPSFetcher → untrusted evidence; local/Telegram share daily quota
   ├─ Mail.ru search/send ───────── отдельная типизированная политика
   ├─ Yandex Mail read ─────────── background preflight + on-demand typed reads, no mutations
@@ -255,7 +255,7 @@ MCP — протокол для связи host/client с MCP-серверами
 ## 7. Следующие шаги
 
 1. Эта Arena-копия теперь содержит Yandex adapters; она ещё не перенесена в Windows-проект. Предыдущая копия, по сообщению владельца, прошла Windows `compileall` и 146 тестов total (2 skipped, `OK`) до текущего изменения. Перед overlay сохранить существующие `.env`, `requirements.lock`, `data` и `.venv`; затем на Windows выполнить compile/full tests и проверить dashboard/status. Реальное Yandex-подключение — только после локальной настройки владельцем; не передавать секреты в чат. Нативный folder picker и физический Surface 4 экран также требуют проверки владельцем.
-2. Владелец сообщает, что Docker Desktop и SearXNG уже были установлены/запущены на Windows, а локальный web-интерфейс AIC вернул результаты поиска. Не переустанавливать компоненты и не менять loopback binding. Arena не проверяла эти live-операции. Для новой копии исходников сохранить текущую конфигурацию и проверить существующие `AIC_SEARCH_PROVIDER=searxng` / loopback URL; после переноса Telegram-поиск остаётся выключенным, пока владелец сам не включит `AIC_TELEGRAM_WEB_SEARCH_ENABLED=true`. Default upstream allowlist — только Google + DuckDuckGo.
+2. Владелец сообщает, что Docker Desktop и SearXNG уже были установлены/запущены на Windows, а локальный web-интерфейс AIC вернул результаты поиска. Не переустанавливать компоненты и не менять loopback binding. Arena не проверяла эти live-операции. Для новой копии исходников сохранить текущую конфигурацию и проверить существующие `AIC_SEARCH_PROVIDER=searxng` / loopback URL; после переноса Telegram-поиск остаётся выключенным, пока владелец сам не включит `AIC_TELEGRAM_WEB_SEARCH_ENABLED=true`. Default upstream allowlist — Google, Google Images, Bing Images и DuckDuckGo (картинки добавлены владельцем 2026-12-25).
 3. Если приватного `.env` ещё нет, создать его из `.env.example`; при обновлении существующий `.env` сохранять и не перезаписывать. Задавать независимые opt-ins Yandex Mail/Disk и типы app password («Почта»/«Файлы WebDAV») только локально. Telegram/Mail.ru параметры и IDs/адреса тоже не отправлять в чат. WebDAV может требовать тариф Яндекс 360.
 4. После локальной проверки включать по одному каналу и сначала проверять allowlist/текстовые ограничения на тестовом контакте. Mail.ru sender auth и фактическое IMAP поведение нужно отдельно подтвердить; Arena использует только фейки и не проводит live send.
 5. Agent Skills можно добавить как переносимый формат инструкций; MCP-клиент или общие инструменты — только после отдельного выбора и проверки scopes. Сейчас `PolicyGate` запрещает все общие инструменты.

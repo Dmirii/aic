@@ -4,7 +4,7 @@ This is an optional, local-only SearXNG metasearch service. It does not run unti
 
 ## Approved upstreams
 
-The initial engine allowlist is exactly **Google + DuckDuckGo**. SearXNG queries both and merges their ordinary search results; this is the requested hybrid setup, not a third independent search index. Brave, Mojeek, and other SearXNG engines are not enabled. Add another upstream only after the owner explicitly approves it. The defaults are inherited from SearXNG, then filtered with `use_default_settings.engines.keep_only`; see the [official settings documentation](https://docs.searxng.org/admin/settings/settings.html).
+The engine allowlist is exactly **Google, Google Images, Bing Images and DuckDuckGo**. Google Images and Bing Images were added on 2026-12-25 at the owner's request for image search. SearXNG queries them and merges their results; this is not a third independent search index. Brave, Mojeek, and other SearXNG engines are not enabled. Google may answer `access denied` from some networks; then Bing Images serves image search. Add another upstream only after the owner explicitly approves it. The defaults are inherited from SearXNG, then filtered with `use_default_settings.engines.keep_only`; see the [official settings documentation](https://docs.searxng.org/admin/settings/settings.html).
 
 SearXNG is open source and does not itself charge per search request. Google and DuckDuckGo still receive the search phrase and may rate-limit, block, or change their interfaces. There is no promise of an unlimited free quota or stable availability. AIC does not attempt to bypass CAPTCHAs, blocks, or upstream limits.
 
