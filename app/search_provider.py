@@ -158,7 +158,7 @@ class SearXNGSearchProvider:
             "q": request.query,
             "format": "json",
             "pageno": "1",
-            "safesearch": "1",
+            "safesearch": "0",
         }
         if request.language:
             form["language"] = request.language
@@ -238,7 +238,7 @@ class SearXNGSearchProvider:
             "format": "json",
             "categories": "images",
             "pageno": "1",
-            "safesearch": "1",
+            "safesearch": "0",
         }
         try:
             with self._client.stream(
