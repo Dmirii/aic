@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 
 from .channels import Channel
+from .commands import CHANNEL_TELEGRAM, default_registry, parse_command
 from .database import SQLiteStore
 from .remote_common import RemoteConversationProcessor, clip_text, pseudonymous_key
 from .search_provider import ImageResult, SearchUnavailable
@@ -80,6 +81,7 @@ class TelegramBotAdapter:
             else None
         )
         self._image_search = image_search
+        self._commands = default_registry()
         self._long_poll_seconds = max(1, min(int(long_poll_seconds), 50))
         self._owns_client = client is None
         timeout = httpx.Timeout(connect=5.0, read=self._long_poll_seconds + 10.0, write=5.0, pool=5.0)
@@ -233,10 +235,15 @@ class TelegramBotAdapter:
             or not set(message).issubset(_TEXT_MESSAGE_FIELDS)
         ):
             return True
-        command = text.strip()
-        if command == "/image" or command.startswith("/image "):
-            await self._handle_image_command(chat_id, user_id, command[len("/image"):].strip())
-            return True
+        parsed = parse_command(text)
+        if parsed is not None:
+            name, args = parsed
+            if name == "help" and self._commands.supports(name, CHANNEL_TELEGRAM):
+                await self._send_text(chat_id, self._commands.help_text(CHANNEL_TELEGRAM))
+                return True
+            if name == "image" and self._commands.supports(name, CHANNEL_TELEGRAM):
+                await self._handle_image_command(chat_id, user_id, args)
+                return True
         if text.lstrip().startswith("/"):
             await self._send_text(chat_id, "Команды и вложения не поддерживаются. Отправьте обычное текстовое сообщение.")
             return True
