@@ -17,7 +17,7 @@ from .channels import Channel
 from .model_provider import validate_model_name
 
 
-_SCHEMA_VERSION = 11
+_SCHEMA_VERSION = 12
 _FTS_TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 _CREDENTIAL_KEY_RE = re.compile(
     r"(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
@@ -206,6 +206,18 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS ix_tasks_queue
     ON tasks (status, priority DESC, created_at);
+
+CREATE TABLE IF NOT EXISTS gap_proposals (
+  id TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  day TEXT NOT NULL,
+  goal TEXT NOT NULL,
+  template_id TEXT,
+  missing_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'dismissed'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_gap_proposals_day ON gap_proposals (day);
 
 CREATE TABLE IF NOT EXISTS work_items (
     id TEXT PRIMARY KEY,
@@ -2524,6 +2536,44 @@ class SQLiteStore:
                 )
         return self.get_task(task_id) if cursor.rowcount else None
 
+    def create_gap_proposal(
+        self,
+        goal: str,
+        template_id: str | None,
+        missing: list[str],
+        *,
+        limit: int,
+        local_date: str,
+    ) -> dict[str, Any] | None:
+        """Record a proposal for a missing block. Returns None once the day's limit is used up."""
+
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+            raise ValueError("Proposal limit must be 1-50.")
+        goal = self._bounded_text(goal, self._WORK_GOAL_MAX, "Goal")
+        items = [str(entry)[:200] for entry in missing][:10]
+        proposal_id = str(uuid4())
+        timestamp = _now()
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM gap_proposals WHERE day = ?", (local_date,)
+                ).fetchone()[0]
+                if count >= limit:
+                    connection.rollback()
+                    return None
+                connection.execute(
+                    """INSERT INTO gap_proposals (id, created_at, day, goal, template_id, missing_json, status)
+                       VALUES (?, ?, ?, ?, ?, ?, 'open')""",
+                    (proposal_id, timestamp, local_date, goal, template_id,
+                     json.dumps(items, ensure_ascii=False)),
+                )
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                raise
+        return {"id": proposal_id, "day": local_date, "goal": goal, "template_id": template_id, "missing": items}
+
     # Unified work registry (global / aic / user) ----------------------------
     # Rows here are planning and approval state only. Creating a step never
     # executes it; `authorize_step` is the single policy gate.
@@ -2555,6 +2605,7 @@ class SQLiteStore:
         parent_id: str | None = None,
         priority: int = 0,
         money_budget: int = 0,
+        owner_approval_required: bool = False,
     ) -> dict[str, Any]:
         if origin not in self._WORK_ORIGINS:
             raise ValueError("Unknown work origin.")
@@ -2570,7 +2621,11 @@ class SQLiteStore:
         goal = self._bounded_text(goal, self._WORK_GOAL_MAX, "Goal")
         # AIC and user items within the core scope are decided by AIC itself;
         # global family goals and anything above the core level need the owner.
-        standing = origin in ("aic", "user") and requested_level <= self._WORK_STANDING_MAX_LEVEL
+        standing = (
+            not owner_approval_required
+            and origin in ("aic", "user")
+            and requested_level <= self._WORK_STANDING_MAX_LEVEL
+        )
         status = "active" if standing else "draft"
         approved_level = requested_level if standing else 0
         item_id = str(uuid4())

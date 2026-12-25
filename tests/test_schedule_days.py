@@ -91,7 +91,7 @@ class ScheduleStoreTests(unittest.TestCase):
         return [row["id"] for row in self.store.due_daily_items("23:59", local_date)]
 
     def test_schema_has_day_columns(self) -> None:
-        self.assertEqual(self.store.status_summary()["schema_version"], 11)
+        self.assertEqual(self.store.status_summary()["schema_version"], 12)
 
     def test_weekday_rule_is_enforced(self) -> None:
         self.store.set_work_schedule(self.item_id, "09:00", weekdays=[1, 3, 5])
