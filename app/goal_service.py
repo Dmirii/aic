@@ -30,7 +30,7 @@ def describe_goal_result(result: dict[str, Any]) -> str:
             f"Задача «{result.get('title', '')}» создана и ждёт вашего решения.\n"
             f"Расписание: {result.get('schedule_label') or 'разовый запуск'}\n"
             f"Шаги:\n{steps}\n"
-            "Ничего не выполнится, пока вы не одобрите план в дашборде (раздел «Список задач»)."
+            "Ничего не выполнится, пока вы не одобрите план в дашборде (блок «Ждут вашего решения» в разделе «Задачи»)."
         )
     if status == "proposal":
         missing = "\n".join(f"— {entry}" for entry in result.get("missing", []))
