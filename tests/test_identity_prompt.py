@@ -33,7 +33,17 @@ class AssistantNameTests(unittest.TestCase):
     def test_default_name_is_aic(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("AIC_ASSISTANT_NAME", None)
-            self.assertEqual(Settings.from_env().assistant_name, "AIC")
+            self.assertEqual(Settings.from_env().assistant_name, "Айк")
+
+    def test_default_prompt_states_latin_spelling(self) -> None:
+        with TemporaryDirectory() as tmp:
+            base = Settings.from_env()
+            settings = dataclasses.replace(base, database_path=Path(tmp) / "aic.sqlite3", assistant_name="Айк")
+            store = SQLiteStore(settings.database_path)
+            store.initialize()
+            orchestrator = Orchestrator(settings, store, FakeModel())
+            prefix = orchestrator._identity_prefix()
+            self.assertTrue(prefix.startswith("Тебя зовут Айк. По-английски твоё имя пишется AIC."), prefix[:90])
 
     def test_custom_name_is_read_from_env(self) -> None:
         with mock.patch.dict(os.environ, {"AIC_ASSISTANT_NAME": "Тимофей"}, clear=False):
