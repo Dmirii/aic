@@ -170,7 +170,7 @@ class DashboardDomTests(unittest.TestCase):
         status = (PROJECT_ROOT / "web/status-dashboard.html").read_text(encoding="utf-8")
         for marker in (
             "AIC · ЛОКАЛЬНЫЙ ПЕРСОНАЛЬНЫЙ ТЕРМИНАЛ",
-            "07 / СОСТОЯНИЕ ЯДРА",
+            "07 / СИСТЕМА · ДЕТАЛИ",
             "01 / ЗАДАЧИ",
             "03 / ЛОКАЛЬНЫЙ ЧАТ",
             "06 / ПРОФИЛЬ ВЛАДЕЛЬЦА",
@@ -217,14 +217,8 @@ class DashboardDomTests(unittest.TestCase):
         parser.feed(page)
         ids = set(parser.ids)
         self.assertEqual(len(parser.ids), len(ids), "dashboard IDs must be unique")
-        expected_links = {
-            "#model-panel",
-            "#activity-details",
-            "#service-block",
-            "#model-request-details",
-            "#storage-details",
-            "/status-preview",
-        }
+        # The separate status-card block (07) was merged into the menu and the details section.
+        expected_links: set[str] = set()
         self.assertEqual(set(parser.status_links), expected_links)
         self.assertEqual(len(parser.status_links), len(expected_links))
         for href in expected_links:
