@@ -903,6 +903,22 @@ function collectWorkParams(wrap){
   }
   return {params:Object.keys(params).length?params:undefined,missing};
 }
+const workSecretKeys=/token|password|secret|key|пароль|токен/i;
+function workParamLines(step){
+  let params={};
+  try{params=JSON.parse(step.params_json||'{}')||{};}catch(_){return['параметры не читаются'];}
+  return Object.entries(params).filter(([k])=>!workSecretKeys.test(k)).map(([k,v])=>`${k}: ${typeof v==='object'?JSON.stringify(v):String(v)}`);
+}
+function workPreview(item){
+  const box=workEl('div','work-preview');
+  box.appendChild(workEl('strong',null,'Предпросмотр: что будет сделано'));
+  box.appendChild(workEl('div','small',item.schedule_time?`Расписание: ежедневно в ${item.schedule_time} (по часам этого компьютера)`:'Расписания нет: разовый запуск.'));
+  (item.steps||[]).forEach((step,index)=>{
+    box.appendChild(workEl('div','small',`${index+1}. ${step.title} — ${workKindTitle(step.action_kind)}`));
+    for(const line of workParamLines(step))box.appendChild(workEl('div','small',`   ${line}`));
+  });
+  return box;
+}
 function renderWorkItem(item,taskNo){
   taskNo=taskNo||1;
   const node=workEl('article','work-node');
@@ -921,6 +937,7 @@ function renderWorkItem(item,taskNo){
   children.appendChild(workEl('div','small',`${workOriginLabels[item.origin]||item.origin} · ${workLevelLabels[item.approved_level||item.requested_level]||''}`));
   children.appendChild(workEl('div','small',`Цель: ${item.goal}`));
   children.appendChild(workEl('div','work-next',`Что дальше: ${workNextStep(item)}`));
+  if((item.pending_approvals||[]).length)children.appendChild(workPreview(item));
   for(const approval of item.pending_approvals||[]){
     const r=workEl('div','small',`Нужно решение владельца: ${approval.summary}`);
     const approve=workEl('button',null,'Одобрить');approve.type='button';
