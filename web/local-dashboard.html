@@ -247,13 +247,12 @@ form{display:flex;gap:8px;align-items:flex-start}textarea,input,select{font:inhe
 <fieldset><legend>2. Кому и что разрешено</legend><select id="work-item-origin" aria-label="Кому принадлежит задача"><option value="global">Семейная — согласует владелец</option><option value="aic">AIC — AIC выбирает шаги в рамках уровня</option><option value="user">Моя задача</option></select><select id="work-item-level" aria-label="Что разрешено"><option value="1">Только черновики и заметки</option><option value="2">Поиск и отправка по одобрению</option><option value="3">Ежедневный запуск (нужно одобрение)</option></select><label class="small">Лимит шагов<input id="work-item-budget" type="number" min="1" max="200" value="10"></label></fieldset>
 <button type="submit">Создать задачу</button>
 </form></details>
-<section class="work-current" id="work-current" aria-labelledby="work-current-title"><div class="work-current-head"><h3 id="work-current-title">Текущие задачи</h3><a class="work-jump" href="#work-items-list">Перейти к списку задач ↓</a></div><div id="work-current-summary" class="small">Загружаю…</div><div id="work-current-list" class="work-current-list"></div></section>
-<div class="work-mode" id="work-mode-card"><strong>Автоматический режим</strong><div id="work-cycle-status" class="small" aria-live="polite">Загружаю…</div><p class="small">Выполняет шаги задач уровней 1–2 по порядку. Общие задачи согласует владелец.</p><div class="speech-row"><button id="work-cycle-toggle" type="button">Включить</button><button id="work-cycle-tick" type="button">Выполнить один шаг</button><button id="work-cycle-kill" type="button">Остановить всё</button></div><p class="small">«Выполнить один шаг» — разовое действие. «Остановить всё» выключает режим и ставит активные задачи на паузу.</p></div>
+<section class="work-current" id="work-current" aria-labelledby="work-current-title"><div class="work-current-head"><h3 id="work-current-title">Ждут вашего решения</h3></div><div id="work-current-summary" class="small">Загружаю…</div><div id="work-current-list" class="work-current-list"></div></section>
+<div class="work-mode" id="work-mode-card"><strong>Автоматический режим</strong><div id="work-cycle-status" class="small" aria-live="polite">Загружаю…</div><p class="small">Выполняет шаги задач уровней 1–2 по порядку. Общие задачи согласует владелец.</p><div class="speech-row"><button id="work-cycle-toggle" type="button">Включить</button><button id="work-cycle-tick" type="button">Выполнить один шаг</button><button id="work-cycle-kill" type="button">Остановить всё</button></div></div>
 <section class="work-list-frame" id="work-list-frame" aria-labelledby="work-list-title">
 <div class="work-list-head"><div><h3 id="work-list-title">Список задач</h3><div id="work-list-count" class="small">Загружаю…</div></div>
 <div class="work-filter" role="group" aria-label="Фильтр задач"><button type="button" data-work-filter="open" aria-pressed="true">Открытые</button><button type="button" data-work-filter="all" aria-pressed="false">Все</button><button type="button" data-work-filter="done" aria-pressed="false">Завершённые</button></div></div>
 <div class="speech-row"><button id="work-items-refresh" type="button">Обновить список</button><button id="work-expand-all" type="button">Раскрыть все</button><button id="work-collapse-all" type="button">Свернуть все</button></div>
-<p class="small" id="work-legend" aria-label="Обозначения статусов">✓ выполнен · ▶ выполняется · ◆ разрешён, ждёт запуска · ○ ждёт очереди · ⏸ ждёт вашего решения · ✕ не разрешён политикой · ! ошибка · — отменён</p>
 <div id="work-items-list" class="task-list"></div>
 </section>
 
@@ -603,7 +602,7 @@ $('yandex-disk-path').addEventListener('keydown',event=>{if(event.key==='Enter')
 $('message').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();$('chat-form').requestSubmit();}});
 function goalResultText(result){if(result.status==='awaiting_approval')return`Задача «${result.title}» создана и ждёт вашего решения. Расписание: ${result.schedule_label||'разовый запуск'}. Шаги: ${(result.steps||[]).join(' → ')}. Ничего не выполнится, пока вы не одобрите план в списке задач ниже.`;if(result.status==='proposal')return`Для этой цели не хватает блока, задача не создана. Предложение записано: ${(result.missing||[]).join('; ')}`;if(result.status==='proposal_limit_reached')return result.message||'На сегодня предложения закончились.';return'Неизвестный ответ сервера.';}
 $('goal-form').addEventListener('submit',async(event)=>{event.preventDefault();const box=$('goal-result');const goal=$('goal-text').value.trim();if(!goal){box.textContent='Напишите цель.';return;}box.textContent='Составляю план…';try{const result=await readJson(await fetch('/v1/goals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({goal})}));box.textContent=goalResultText(result);if(result.status==='awaiting_approval')$('goal-text').value='';await loadWorkItems();}catch(error){box.textContent=`Ошибка: ${error.message}`;}});
-$('chat-form').addEventListener('submit',async(event)=>{event.preventDefault();const text=$('message').value.trim();if(!text)return;$('send').disabled=true;addMessage('user',text);$('message').value='';if(!isSessionUuid(activeSessionId))saveActiveSession(createSessionId());$('close-chat').disabled=false;$('chat-session-status').textContent='Диалог активен и будет восстановлен при следующем запуске.';try{const result=await readJson(await fetch('/v1/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,session_id:activeSessionId})}));saveActiveSession(result.session_id);addMessage('assistant',result.reply,{sources:result.sources||[],historySources:result.history_sources||[],historyStatus:result.history_status||'not_used',dataSource:result.data_source||'none'});$('chat-session-status').textContent='Диалог сохранён локально. Завершение оставит его в архиве, не удаляя сообщения.';await loadJournal();await loadStatus();}catch(error){addMessage('assistant',`Запрос не выполнен: ${error.message}`,{speakable:false,autoSpeak:false});$('chat-session-status').textContent='Запрос не завершён. ID сессии сохранён для повтора; проверьте статус сервера.';}finally{$('send').disabled=false;}});
+$('chat-form').addEventListener('submit',async(event)=>{event.preventDefault();const text=$('message').value.trim();if(!text)return;$('send').disabled=true;addMessage('user',text);$('message').value='';if(!isSessionUuid(activeSessionId))saveActiveSession(createSessionId());$('close-chat').disabled=false;$('chat-session-status').textContent='Диалог активен и будет восстановлен при следующем запуске.';try{const result=await readJson(await fetch('/v1/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,session_id:activeSessionId})}));saveActiveSession(result.session_id);addMessage('assistant',result.reply,{sources:result.sources||[],historySources:result.history_sources||[],historyStatus:result.history_status||'not_used',dataSource:result.data_source||'none'});$('chat-session-status').textContent='Диалог сохранён локально. Завершение оставит его в архиве, не удаляя сообщения.';await loadJournal();await loadStatus();await loadWorkItems();}catch(error){addMessage('assistant',`Запрос не выполнен: ${error.message}`,{speakable:false,autoSpeak:false});$('chat-session-status').textContent='Запрос не завершён. ID сессии сохранён для повтора; проверьте статус сервера.';}finally{$('send').disabled=false;}});
 $('save-profile').addEventListener('click',async()=>{try{const value=JSON.parse($('profile').value);const result=await readJson(await fetch('/v1/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)}));$('profile').value=JSON.stringify(result,null,2);$('profile-status').textContent=' Сохранено локально.';}catch(e){$('profile-status').textContent=` Ошибка: ${e.message}`;}});
 $('export-data').addEventListener('click',async()=>{try{const include=$('export-sensitive').checked;if(include&&!confirm('В переносимый файл попадут чувствительные записи памяти. Продолжить?'))return;const response=await fetch(`/v1/export?include_sensitive=${include}`);if(!response.ok){const body=await response.json();throw new Error(body.detail||'Экспорт не выполнен');}const blob=await response.blob();const url=URL.createObjectURL(blob);const anchor=document.createElement('a');anchor.href=url;anchor.download='aic-portable-v1.json';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);$('export-status').textContent=' Создан локальный файл.';}catch(e){$('export-status').textContent=` Ошибка: ${e.message}`;}});
 let pendingImportPreview=null;let pendingRetentionPreview=null;
@@ -1026,32 +1025,30 @@ function setAllWorkNodes(open){
   }
 }
 
+function workIsQueued(item){return item.status==='awaiting_approval'||(item.pending_approvals||[]).length>0;}
 function renderWorkCurrent(fulls){
   const box=$('work-current-list'),summary=$('work-current-summary');
   if(!box||!summary)return;
   box.replaceChildren();
-  const open=fulls.filter((item)=>!['completed','cancelled'].includes(item.status));
-  const count=(status)=>fulls.filter((item)=>item.status===status).length;
-  summary.textContent=open.length
-    ?`Открытых задач: ${open.length}. Выполняются: ${count('active')}. На паузе: ${count('paused')}. Ждут вашего решения: ${count('awaiting_approval')}. Черновики: ${count('draft')}.`
-    :(fulls.length?`Открытых задач нет. Всего задач: ${fulls.length} (завершённые или отменённые).`:'Открытых задач нет.');
-  if(!open.length){
-    box.appendChild(workEl('div','entry',fulls.length?'Все задачи завершены или отменены. Они видны в списке ниже (фильтр «Завершённые»).':'Создайте первую задачу кнопкой «+ Новая задача» наверху раздела.'));
-    return;
-  }
-  for(const item of open){
-    const card=workEl('button','work-card s-'+item.status);
-    card.type='button';
+  const queue=fulls.filter(workIsQueued);
+  summary.textContent=queue.length
+    ?`Ждут вашего решения: ${queue.length}. Задачи ставятся в чате командой /goal, решение принимается здесь.`
+    :'Сейчас ничего не ждёт вашего решения.';
+  for(const item of queue){
+    const card=workEl('div','work-card s-'+item.status);
     card.appendChild(workEl('strong',null,item.title));
-    card.appendChild(workEl('span','small',`${workStatusLabels[item.status]||item.status} · подзадач: ${(item.steps||[]).length} · ${workOriginLabels[item.origin]||item.origin}`));
-    card.appendChild(workEl('span','small',`Что дальше: ${workNextStep(item)}`));
-    card.addEventListener('click',()=>{
-      const node=document.querySelector(`#work-items-list .work-node[data-item-id="${item.id}"]`);
-      if(!node)return;
-      const children=node.querySelector('.work-children');
-      if(children&&children.hidden)node.querySelector('.work-row').click();
-      node.scrollIntoView({behavior:'smooth',block:'start'});
-    });
+    const plan=(item.steps||[]).map((step)=>step.title).slice(0,3).join(' → ');
+    card.appendChild(workEl('span','small',`План: ${plan||'пока без подзадач'}`));
+    const approvals=item.pending_approvals||[];
+    if(!approvals.length)card.appendChild(workEl('span','small','Ждёт подготовки плана.'));
+    for(const approval of approvals){
+      const row=workEl('div','speech-row');
+      const approve=workEl('button',null,'Одобрить');approve.type='button';
+      approve.addEventListener('click',()=>runWorkAction(()=>workRequest(`/v1/work-approvals/${approval.id}/decision`,workJsonOptions('POST',{approve:true})),()=>'Решение сохранено.'));
+      const reject=workEl('button',null,'Отклонить');reject.type='button';
+      reject.addEventListener('click',()=>runWorkAction(()=>workRequest(`/v1/work-approvals/${approval.id}/decision`,workJsonOptions('POST',{approve:false})),()=>'Решение сохранено.'));
+      row.appendChild(approve);row.appendChild(reject);card.appendChild(row);
+    }
     box.appendChild(card);
   }
 }
@@ -1083,14 +1080,14 @@ function workFilterMatch(item){
 function renderWorkList(){
   const list=$('work-items-list');if(!list)return;
   list.replaceChildren();
-  const open=workCache.filter((item)=>!['completed','cancelled'].includes(item.status));
+  const rest=workCache.filter((item)=>!workIsQueued(item));
+  const open=rest.filter((item)=>!['completed','cancelled'].includes(item.status));
   const count=$('work-list-count');
-  const waitingNow=workCache.filter((item)=>item.status==='awaiting_approval').length;
-  if(count)count.textContent=`Всего: ${workCache.length} · открытых: ${open.length}`+(waitingNow?` · ждут вашего решения: ${waitingNow}`:'');
+  if(count)count.textContent=`В работе: ${open.length} · готово: ${rest.length-open.length} · ждут решения: ${workCache.length-rest.length}`;
   for(const b of document.querySelectorAll('[data-work-filter]'))b.setAttribute('aria-pressed',String(b.dataset.workFilter===workFilter));
-  const shown=workCache.filter(workFilterMatch);
+  const shown=rest.filter(workFilterMatch);
   if(!shown.length){
-    list.appendChild(workEl('div','entry',workCache.length?'В этом фильтре задач нет.':'Задач пока нет. Создайте первую кнопкой «+ Новая задача» выше.'));
+    list.appendChild(workEl('div','entry',workCache.length?'В этом фильтре задач нет.':'Задач пока нет. Напишите в чате /goal и цель.'));
     return;
   }
   for(const item of shown)list.appendChild(renderWorkItem(item,workCache.indexOf(item)+1));
