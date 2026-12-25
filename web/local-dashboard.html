@@ -248,6 +248,7 @@ form{display:flex;gap:8px;align-items:flex-start}textarea,input,select{font:inhe
 <div class="work-list-head"><div><h3 id="work-list-title">Список задач</h3><div id="work-list-count" class="small">Загружаю…</div></div>
 <div class="work-filter" role="group" aria-label="Фильтр задач"><button type="button" data-work-filter="open" aria-pressed="true">Открытые</button><button type="button" data-work-filter="all" aria-pressed="false">Все</button><button type="button" data-work-filter="done" aria-pressed="false">Завершённые</button></div></div>
 <div class="speech-row"><button id="work-items-refresh" type="button">Обновить список</button><button id="work-expand-all" type="button">Раскрыть все</button><button id="work-collapse-all" type="button">Свернуть все</button></div>
+<p class="small" id="work-legend" aria-label="Обозначения статусов">✓ выполнен · ▶ выполняется · ◆ разрешён, ждёт запуска · ○ ждёт очереди · ⏸ ждёт вашего решения · ✕ не разрешён политикой · ! ошибка · — отменён</p>
 <div id="work-items-list" class="task-list"></div>
 </section>
 
@@ -1043,7 +1044,8 @@ function renderWorkList(){
   list.replaceChildren();
   const open=workCache.filter((item)=>!['completed','cancelled'].includes(item.status));
   const count=$('work-list-count');
-  if(count)count.textContent=`Всего: ${workCache.length} · открытых: ${open.length}`;
+  const waitingNow=workCache.filter((item)=>item.status==='awaiting_approval').length;
+  if(count)count.textContent=`Всего: ${workCache.length} · открытых: ${open.length}`+(waitingNow?` · ждут вашего решения: ${waitingNow}`:'');
   for(const b of document.querySelectorAll('[data-work-filter]'))b.setAttribute('aria-pressed',String(b.dataset.workFilter===workFilter));
   const shown=workCache.filter(workFilterMatch);
   if(!shown.length){
