@@ -54,6 +54,21 @@ def _propose(store: Any, goal: str, template_id: str | None, missing: list[str],
     return {"status": "proposal", "proposal_id": proposal["id"], "missing": missing}
 
 
+def goal_reply_text(handler: Any, goal: str) -> str:
+    """Channel-facing reply for `/goal`. Never raises and never shows internal details."""
+
+    goal = (goal or "").strip()
+    if not goal:
+        return "Напишите цель после команды, например: /goal курс USD/RUB по вторникам"
+    try:
+        result = handler(goal)
+    except ValueError as exc:
+        return str(exc)
+    except Exception:  # noqa: BLE001
+        return "Не удалось составить план. Попробуйте позже."
+    return describe_goal_result(result)
+
+
 def submit_goal(
     store: Any,
     registry: Any,
