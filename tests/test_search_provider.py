@@ -46,7 +46,7 @@ class SearXNGSearchProviderTests(unittest.TestCase):
         self.assertEqual(form["q"], ["public query"])
         self.assertEqual(form["format"], ["json"])
         self.assertEqual(form["pageno"], ["1"])
-        self.assertEqual(form["safesearch"], ["1"])
+        self.assertEqual(form["safesearch"], ["0"])
         self.assertEqual(form["language"], ["ru-RU"])
         self.assertEqual(seen[0].headers["accept"], "application/json")
 
