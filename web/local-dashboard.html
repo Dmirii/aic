@@ -707,7 +707,9 @@ Promise.all([loadStatus(),loadTasks(),loadModelSettings(),loadProfile(),loadMemo
     toggle.setAttribute('aria-describedby', status.id);
     toggle.setAttribute('aria-expanded', 'true');
     const title = heading.querySelector('.section-title') || heading;
-    title.appendChild(toggle);
+    const titleHeading = heading.querySelector('h2');
+    if (heading.classList.contains('work-head-frame') && titleHeading) titleHeading.after(toggle);
+    else title.appendChild(toggle);
     const following = [];
     let node = heading.nextSibling;
     while (node) { following.push(node); node = node.nextSibling; }
