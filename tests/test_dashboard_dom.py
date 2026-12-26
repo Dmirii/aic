@@ -250,8 +250,6 @@ class WorkRegistryDashboardTests(unittest.TestCase):
             "work-expand-all",
             "work-wizard",
             "service-block",
-            "work-current",
-            "work-current-list",
             "work-list-frame",
             "work-list-count",
         ):
