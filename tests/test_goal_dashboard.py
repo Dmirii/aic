@@ -28,15 +28,19 @@ class _Model:
 
 
 class GoalDashboardFormTests(unittest.TestCase):
-    def test_form_is_present_and_posts_to_goal_route(self) -> None:
-        self.assertIn('id="goal-form"', HTML)
-        self.assertIn('id="goal-text"', HTML)
-        self.assertIn('maxlength="400"', HTML)
-        self.assertIn("fetch('/v1/goals'", HTML)
-        self.assertIn("goalResultText", HTML)
+    def test_tasks_block_has_no_duplicate_goal_form(self) -> None:
+        # /goal is entered in chat or Telegram/mail; the tasks block only shows and approves.
+        self.assertNotIn('id="goal-form"', HTML)
+        self.assertNotIn('id="work-goal"', HTML)
+        self.assertNotIn("fetch('/v1/goals'", HTML)
 
-    def test_form_sits_above_the_task_wizard(self) -> None:
-        self.assertLess(HTML.index('id="work-goal"'), HTML.index('id="work-wizard"'))
+    def test_new_task_wizard_is_the_first_row_of_the_task_list(self) -> None:
+        list_at = HTML.index('id="work-items-list"')
+        wizard_at = HTML.index('id="work-wizard"')
+        rows_at = HTML.index('id="work-items-rows"')
+        self.assertLess(list_at, wizard_at)
+        self.assertLess(wizard_at, rows_at)
+        self.assertIn('+ Новая задача', HTML[wizard_at:rows_at])
 
 
 class GoalRouteTests(unittest.TestCase):
