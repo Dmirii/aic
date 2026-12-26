@@ -101,8 +101,14 @@ class CommandRouter:
         return handler(channel, args)
 
 
-def build_router(goal_handler: Callable[[str], dict[str, Any]] | None) -> CommandRouter:
-    """The one router for the application. `goal_handler` is the planner (None = planning off)."""
+def build_router(
+    goal_handler: Callable[[str], dict[str, Any]] | None,
+    decide_handler: Callable[[str, bool], str] | None = None,
+) -> CommandRouter:
+    """The one router for the application. `goal_handler` is the planner (None = planning off).
+
+    `decide_handler(prefix, approve)` records the owner's decision on a `/goal` plan.
+    """
 
     registry = default_registry()
 
@@ -114,7 +120,20 @@ def build_router(goal_handler: Callable[[str], dict[str, Any]] | None) -> Comman
             return "Составление задач сейчас недоступно."
         return goal_reply_text(goal_handler, args)
 
-    return CommandRouter(registry, {"help": help_command, "goal": goal_command})
+    def approve_command(channel: str, args: str) -> str:
+        if decide_handler is None:
+            return "Решения по задачам сейчас недоступны."
+        return decide_handler(args, True)
+
+    def reject_command(channel: str, args: str) -> str:
+        if decide_handler is None:
+            return "Решения по задачам сейчас недоступны."
+        return decide_handler(args, False)
+
+    return CommandRouter(
+        registry,
+        {"help": help_command, "goal": goal_command, "approve": approve_command, "reject": reject_command},
+    )
 
 
 def default_registry() -> CommandRegistry:
@@ -131,6 +150,20 @@ def default_registry() -> CommandRegistry:
             "image",
             "найти и прислать до 3 картинок: /image <запрос>",
             frozenset({CHANNEL_TELEGRAM}),
+        )
+    )
+    registry.register(
+        CommandSpec(
+            "approve",
+            "одобрить план из ответа /goal: /approve <номер>",
+            frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT, CHANNEL_MAIL}),
+        )
+    )
+    registry.register(
+        CommandSpec(
+            "reject",
+            "отклонить план из ответа /goal: /reject <номер>",
+            frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT, CHANNEL_MAIL}),
         )
     )
     registry.register(

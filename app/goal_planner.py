@@ -137,6 +137,17 @@ def plan_goal(goal: str, templates: dict[str, TaskTemplate], model: Any = None) 
     return GoalPlan(template=template, time=time, weekdays=weekdays, source=source)
 
 
+_SETUP_HINTS = {
+    "telegram-owner": " Проверьте в .env AIC_TELEGRAM_BOT_TOKEN и AIC_TELEGRAM_ALLOWED_USER_IDS и запускайте AIC через run.ps1.",
+}
+
+
+def missing_block_message(step_title: str, connector_id: str) -> str:
+    """Owner-facing reason a block is missing: not configured, or unavailable."""
+    hint = _SETUP_HINTS.get(connector_id, " Проверьте настройки блока в .env.")
+    return f"{step_title}: блок «{connector_id}» не настроен или недоступен.{hint}"
+
+
 def check_plan(plan: GoalPlan, registry: Any) -> tuple[list[dict[str, Any]], list[str], int]:
     """Validate every step against the registry.
 
@@ -150,7 +161,7 @@ def check_plan(plan: GoalPlan, registry: Any) -> tuple[list[dict[str, Any]], lis
         params = dict(step.params or {})
         connector_id = params.get("connector_id")
         if connector_id is not None and not registry.is_available(connector_id):
-            missing.append(f"{step.title}: блок «{connector_id}» сейчас недоступен")
+            missing.append(missing_block_message(step.title, connector_id))
             continue
         if params.get("chat_id") == "owner":
             owner_chat = registry.owner_chat_id(connector_id)

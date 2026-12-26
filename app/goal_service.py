@@ -25,12 +25,15 @@ def describe_goal_result(result: dict[str, Any]) -> str:
 
     status = result.get("status")
     if status == "awaiting_approval":
+        short = str(result.get("work_item_id", ""))[:8]
         steps = "\n".join(f"{number}. {title}" for number, title in enumerate(result.get("steps", []), 1))
         return (
             f"Задача «{result.get('title', '')}» создана и ждёт вашего решения.\n"
             f"Расписание: {result.get('schedule_label') or 'разовый запуск'}\n"
             f"Шаги:\n{steps}\n"
-            "Ничего не выполнится, пока вы не одобрите план в дашборде: раздел «Задачи», откройте задачу."
+            f"Одобрить: /approve {short}\n"
+            f"Отменить: /reject {short}\n"
+            "Ничего не выполнится, пока вы не одобрите план."
         )
     if status == "proposal":
         missing = "\n".join(f"— {entry}" for entry in result.get("missing", []))
@@ -38,6 +41,31 @@ def describe_goal_result(result: dict[str, Any]) -> str:
     if status == "proposal_limit_reached":
         return str(result.get("message", "На сегодня предложения закончились."))
     return "Не удалось составить план."
+
+
+def decide_goal_plan(store: Any, prefix: str, approve: bool) -> str:
+    """Owner's decision on a `/goal` plan, given in the same channel. Plans are matched by id prefix."""
+
+    prefix = (prefix or "").strip().lower()
+    if len(prefix) < 6:
+        return "Укажите номер задачи из ответа /goal, например: /approve 1a2b3c4d"
+    matches = [
+        item for item in store.list_work_items(status="awaiting_approval", limit=200)
+        if item["id"].lower().startswith(prefix)
+    ]
+    if not matches:
+        return "Задача с таким номером не ждёт решения. Проверьте номер в ответе /goal."
+    if len(matches) > 1:
+        return "Номер не однозначен. Укажите больше символов из ответа /goal."
+    item = store.get_work_item(matches[0]["id"])
+    approvals = [a for a in (item or {}).get("pending_approvals", []) if a.get("kind") == "task_scope"]
+    if not approvals:
+        return "Для этой задачи нет ожидающего решения."
+    store.decide_owner_approval(approvals[0]["id"], approve)
+    title = item.get("title", "")
+    if approve:
+        return f"Задача «{title}» одобрена. Шаги будут выполняться в пределах одобренного уровня."
+    return f"Задача «{title}» отклонена. Она не будет выполняться."
 
 
 def _propose(store: Any, goal: str, template_id: str | None, missing: list[str], gap_limit: int) -> dict[str, Any]:
