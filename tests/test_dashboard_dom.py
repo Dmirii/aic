@@ -256,6 +256,7 @@ class WorkRegistryDashboardTests(unittest.TestCase):
             with self.subTest(id=expected):
                 self.assertIn(expected, ids)
         self.assertEqual(len(parser.ids), len(set(parser.ids)), "dashboard IDs must stay unique")
+        self.assertNotIn('id="work-current"', page, "separate queue block must stay removed")
         self.assertIn("Остановить всё", page)
         self.assertIn("/v1/work-cycle/kill-switch", page)
         self.assertNotIn("innerHTML", page[page.index("const workStatusLabels="):page.index("$('work-items-refresh')")])
@@ -271,7 +272,7 @@ class WorkRegistryDashboardTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
-        self.assertIn("Work registry DOM scenarios: 7 OK", result.stdout)
+        self.assertIn("Work registry DOM scenarios: 8 OK", result.stdout)
 
 
 if __name__ == "__main__":
