@@ -39,7 +39,7 @@ form{display:flex;gap:8px;align-items:flex-start}textarea,input,select{font:inhe
 .help-note{display:inline-block;max-width:100%;vertical-align:top}.help-note summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:1px solid var(--line);color:var(--phosphor);font-size:.78rem;user-select:none}.help-note summary::-webkit-details-marker{display:none}.help-note summary:hover,.help-note summary:focus-visible{border-color:var(--phosphor);box-shadow:var(--glow);outline:none}.help-note[open]{display:block;width:100%}.help-note[open] summary{margin-bottom:6px}
 main{display:flex;flex-direction:column}#tasks-panel{order:10}#connectors-panel{order:20}#chat-panel{order:30}#local-files-panel{order:40}#knowledge-panel{order:50}#owner-panel{order:60}#portable-data-panel{order:61}#import-panel{order:62}#retention-panel{order:63}#backups-panel{order:64}#memory-panel{order:65}#model-panel{order:80}#journal-panel{order:90}#details-panel{order:100}#architecture-panel{order:110}
 </style>
-<style id="work-registry-style">.work-approval{margin:6px 0 4px;padding:8px 10px;border-left:3px solid var(--amber);background:#0b1a10}.work-task{border-left:3px solid var(--phosphor)}.work-next{color:var(--amber);margin:6px 0}.work-subtasks{margin:10px 0 6px 18px;padding:4px 0 4px 14px;border-left:2px dashed var(--line)}.work-step{margin:8px 0;padding:8px 10px;border:1px solid var(--line);background:var(--panel)}.work-add,.work-params{display:grid;gap:6px;margin-top:10px}.work-params label{display:grid;gap:3px}.work-node{margin:6px 0}.work-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;cursor:pointer;padding:8px 10px;border:1px solid var(--line);background:var(--panel)}.work-row:focus{outline:2px solid var(--phosphor)}.work-glyph{width:1.2em;color:var(--phosphor)}.work-children[hidden]{display:none}.work-children{margin:6px 0 0 22px;padding-left:12px;border-left:1px dashed var(--line)}.work-wizard fieldset{border:1px solid var(--line);margin:10px 0;padding:10px;display:grid;gap:8px}.work-wizard legend{color:var(--amber)}.work-service{margin-top:18px;border:1px dashed var(--amber);padding:10px}.work-service summary{color:var(--amber)}.work-mode{border:1px solid var(--line);padding:12px;margin-bottom:14px;background:var(--panel)}.nav-tasks{background:var(--amber);color:#000 !important;padding:2px 8px;font-weight:700}.work-current{border:2px solid var(--amber);background:var(--panel);padding:12px;margin-bottom:14px}.work-current-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.work-current h3{margin:0;color:var(--amber)}.work-jump{border:1px solid var(--amber);padding:4px 10px;color:var(--amber);text-decoration:none}.work-current-list{display:grid;gap:8px;margin-top:10px}.work-card{display:grid;gap:4px;text-align:left;border:1px solid var(--line);border-left:6px solid var(--line);padding:10px;background:transparent;cursor:pointer}.work-card.s-active{border-left-color:var(--phosphor)}.work-card.s-paused{border-left-color:var(--amber)}.work-card.s-awaiting_approval{border-left-color:var(--amber);border-style:dashed}.work-card.s-draft{border-left-color:#777}.work-card strong{color:var(--phosphor)}.work-danger{margin-top:14px;border:1px dashed var(--line);padding:8px 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.work-list-frame{border:1px solid var(--amber);padding:12px;margin:14px 0;background:var(--panel)}.work-list-head{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:8px}.work-list-head h3{margin:0;color:var(--amber)}.work-filter{display:flex;gap:6px;flex-wrap:wrap}.work-filter button[aria-pressed="true"]{background:var(--amber);color:#000}.work-tree-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}</style>
+<style id="work-registry-style">.work-status-icon,.work-action-icon{display:inline-block;min-width:1.2em;text-align:center}.work-action-icon.on{color:var(--amber);font-weight:700}.work-wait{border-left:3px solid var(--amber);padding-left:8px;margin:6px 0}.work-approval{margin:6px 0 4px;padding:8px 10px;border-left:3px solid var(--amber);background:#0b1a10}.work-task{border-left:3px solid var(--phosphor)}.work-next{color:var(--amber);margin:6px 0}.work-subtasks{margin:10px 0 6px 18px;padding:4px 0 4px 14px;border-left:2px dashed var(--line)}.work-step{margin:8px 0;padding:8px 10px;border:1px solid var(--line);background:var(--panel)}.work-add,.work-params{display:grid;gap:6px;margin-top:10px}.work-params label{display:grid;gap:3px}.work-node{margin:6px 0}.work-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;cursor:pointer;padding:8px 10px;border:1px solid var(--line);background:var(--panel)}.work-row:focus{outline:2px solid var(--phosphor)}.work-glyph{width:1.2em;color:var(--phosphor)}.work-children[hidden]{display:none}.work-children{margin:6px 0 0 22px;padding-left:12px;border-left:1px dashed var(--line)}.work-wizard fieldset{border:1px solid var(--line);margin:10px 0;padding:10px;display:grid;gap:8px}.work-wizard legend{color:var(--amber)}.work-service{margin-top:18px;border:1px dashed var(--amber);padding:10px}.work-service summary{color:var(--amber)}.work-mode{border:1px solid var(--line);padding:12px;margin-bottom:14px;background:var(--panel)}.nav-tasks{background:var(--amber);color:#000 !important;padding:2px 8px;font-weight:700}.work-current{border:2px solid var(--amber);background:var(--panel);padding:12px;margin-bottom:14px}.work-current-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.work-current h3{margin:0;color:var(--amber)}.work-jump{border:1px solid var(--amber);padding:4px 10px;color:var(--amber);text-decoration:none}.work-current-list{display:grid;gap:8px;margin-top:10px}.work-card{display:grid;gap:4px;text-align:left;border:1px solid var(--line);border-left:6px solid var(--line);padding:10px;background:transparent;cursor:pointer}.work-card.s-active{border-left-color:var(--phosphor)}.work-card.s-paused{border-left-color:var(--amber)}.work-card.s-awaiting_approval{border-left-color:var(--amber);border-style:dashed}.work-card.s-draft{border-left-color:#777}.work-card strong{color:var(--phosphor)}.work-danger{margin-top:14px;border:1px dashed var(--line);padding:8px 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.work-list-frame{border:1px solid var(--amber);padding:12px;margin:14px 0;background:var(--panel)}.work-list-head{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:8px}.work-list-head h3{margin:0;color:var(--amber)}.work-filter{display:flex;gap:6px;flex-wrap:wrap}.work-filter button[aria-pressed="true"]{background:var(--amber);color:#000}.work-tree-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}</style>
 </head>
 <body>
 <div class="terminal-shell">
@@ -248,7 +248,6 @@ main{display:flex;flex-direction:column}#tasks-panel{order:10}#connectors-panel{
 <fieldset><legend>2. Кому и что разрешено</legend><select id="work-item-origin" aria-label="Кому принадлежит задача"><option value="global">Семейная — согласует владелец</option><option value="aic">AIC — AIC выбирает шаги в рамках уровня</option><option value="user">Моя задача</option></select><select id="work-item-level" aria-label="Что разрешено"><option value="1">Только черновики и заметки</option><option value="2">Поиск и отправка по одобрению</option><option value="3">Ежедневный запуск (нужно одобрение)</option></select><label class="small">Лимит шагов<input id="work-item-budget" type="number" min="1" max="200" value="10"></label></fieldset>
 <button type="submit">Создать задачу</button>
 </form></details>
-<section class="work-current" id="work-current" aria-labelledby="work-current-title" hidden><div class="work-current-head"><h3 id="work-current-title">Ждут вашего решения</h3></div><div id="work-current-summary" class="small">Загружаю…</div><div id="work-current-list" class="work-current-list"></div></section>
 <div class="work-mode" id="work-mode-card"><strong>Автоматический режим</strong><div id="work-cycle-status" class="small" aria-live="polite">Загружаю…</div><p class="small">Выполняет шаги задач уровней 1–2 по порядку. Общие задачи согласует владелец.</p><div class="speech-row"><button id="work-cycle-toggle" type="button">Включить</button><button id="work-cycle-tick" type="button">Выполнить один шаг</button><button id="work-cycle-kill" type="button">Остановить всё</button></div></div>
 <section class="work-list-frame" id="work-list-frame" aria-labelledby="work-list-title">
 <div class="work-list-head"><div><h3 id="work-list-title">Список задач</h3><div id="work-list-count" class="small">Загружаю…</div></div>
@@ -839,7 +838,7 @@ function workNextStep(item){
   const used=`${item.steps_used} из ${item.step_budget}`;
   const when=item.schedule_label?` ${item.schedule_label}.`:'';
   if(item.status==='draft')return(item.steps||[]).length?'Нажмите «Отправить на одобрение»: без решения владельца шаги не выполнятся.':'Сначала добавьте подзадачи ниже.';
-  if(item.status==='awaiting_approval')return'Ждёт вашего решения (блок «Нужно решение»).';
+  if(item.status==='awaiting_approval')return'Ждёт вашего решения: см. «Система ждёт от вас» в этой задаче.';
   if(item.status==='active')return`Выполняется. Шагов использовано: ${used}.${when}`;
   if(item.status==='paused')return item.error_code==='budget_exhausted'?`Остановлена: исчерпан лимит шагов (${used}). «Продолжить» запустит её снова.`:'Остановлена вами. «Продолжить» запустит её снова.';
   if(item.status==='completed')return'Задача завершена.';
@@ -961,26 +960,22 @@ function renderWorkItem(item,taskNo){
   const expanded=workExpanded.has(item.id);
   const row=workEl('div','work-row');row.setAttribute('role','button');row.tabIndex=0;row.setAttribute('aria-expanded',String(expanded));
   row.appendChild(workEl('span','work-glyph',expanded?'▾':'▸'));
+  const statusIcon=workEl('span','work-status-icon',workTaskGlyphs[item.status]||'•');statusIcon.title=workStatusLabels[item.status]||item.status;row.appendChild(statusIcon);
+  const actionNow=workActionFor(item);
+  const actionIcon=workEl('span','work-action-icon'+(actionNow?' on':''),actionNow?actionNow.glyph:'');
+  actionIcon.title=actionNow?`Нужно от вас: ${actionNow.label}`:'От вас ничего не нужно';actionIcon.setAttribute('aria-label',actionIcon.title);row.appendChild(actionIcon);
   row.appendChild(workEl('strong',null,`${taskNo}. ${item.title}`));
-  row.appendChild(workEl('span','architecture-badge off',`${workTaskGlyphs[item.status]||'•'} ${workStatusLabels[item.status]||item.status}`));
+  row.appendChild(workEl('span','small',workStatusLabels[item.status]||item.status));
   row.appendChild(workEl('span','small',`${(item.steps||[]).length} подзадач · ${workOriginLabels[item.origin]||item.origin}`));
   node.appendChild(row);
-  for(const approval of item.pending_approvals||[]){
-    const box=workEl('div','work-approval');
-    const stepTitle=(item.steps||[]).find((st)=>st.id===approval.step_id);
-    box.appendChild(workEl('span','small',`Ждёт вашего решения${stepTitle?': '+stepTitle.title:''}`));
-    const buttons=workEl('div','speech-row');
-    const approve=workEl('button',null,'Одобрить');approve.type='button';
-    approve.addEventListener('click',()=>runWorkAction(()=>workRequest(`/v1/work-approvals/${approval.id}/decision`,workJsonOptions('POST',{approve:true})),()=>'Решение сохранено.'));
-    const reject=workEl('button',null,'Отклонить');reject.type='button';
-    reject.addEventListener('click',()=>runWorkAction(()=>workRequest(`/v1/work-approvals/${approval.id}/decision`,workJsonOptions('POST',{approve:false})),()=>'Решение сохранено.'));
-    buttons.appendChild(approve);buttons.appendChild(reject);box.appendChild(buttons);
-    node.appendChild(box);
-  }
   const children=workEl('div','work-children');children.hidden=!expanded;
   const toggle=()=>{const open=children.hidden;children.hidden=!open;row.setAttribute('aria-expanded',String(open));row.firstChild.textContent=open?'▾':'▸';if(open)workExpanded.add(item.id);else workExpanded.delete(item.id);};
   row.addEventListener('click',toggle);
   row.addEventListener('keydown',(event)=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();toggle();}});
+  const waitBox=workEl('div','work-wait');
+  waitBox.appendChild(workEl('strong',null,actionNow?`${actionNow.glyph} Система ждёт от вас: ${actionNow.label}`:'Система ничего не ждёт от вас.'));
+  if(actionNow)waitBox.appendChild(workEl('div','small',actionNow.hint));
+  children.appendChild(waitBox);
   children.appendChild(workEl('div','small',`${workOriginLabels[item.origin]||item.origin} · ${workLevelLabels[item.approved_level||item.requested_level]||''}`));
   children.appendChild(workEl('div','small',`Цель: ${item.goal}`));
   children.appendChild(workEl('div','work-next',`Что дальше: ${workNextStep(item)}`));
@@ -1055,6 +1050,12 @@ function setAllWorkNodes(open){
   }
 }
 
+function workActionFor(item){
+  if((item.pending_approvals||[]).length||item.status==='awaiting_approval')return{glyph:'✋',label:'решение по шагу',hint:'Одобрите или отклоните шаг ниже. Без вашего решения шаг не выполнится.'};
+  if(item.status==='draft')return(item.steps||[]).length?{glyph:'➜',label:'отправить на одобрение',hint:'Нажмите «Отправить на одобрение» ниже.'}:{glyph:'✎',label:'добавить подзадачи',hint:'Добавьте подзадачи ниже.'};
+  if(item.status==='paused'&&item.error_code==='budget_exhausted')return{glyph:'↻',label:'продолжить задачу',hint:'Лимит шагов исчерпан. «Продолжить» запустит задачу снова.'};
+  return null;
+}
 function workIsQueued(item){return item.status==='awaiting_approval'||(item.pending_approvals||[]).length>0;}
 function renderWorkCurrent(fulls){
   const box=$('work-current-list'),summary=$('work-current-summary');
@@ -1099,8 +1100,7 @@ async function loadWorkItems(){
     const waitingCount=fulls.filter((item)=>item.status==='awaiting_approval').length;
     const tasksNav=document.querySelector('a.nav-tasks');
     if(tasksNav)tasksNav.textContent=waitingCount?`01 / ЗАДАЧИ · ждут решения: ${waitingCount}`:'01 / ЗАДАЧИ';
-    renderWorkCurrent(fulls);
-    renderWorkList();
+      renderWorkList();
   }catch(error){setWorkStatus(`Не удалось загрузить задачи: ${error.message}`);}
 }
 function workFilterMatch(item){
