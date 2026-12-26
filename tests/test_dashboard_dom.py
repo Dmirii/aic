@@ -258,6 +258,10 @@ class WorkRegistryDashboardTests(unittest.TestCase):
         self.assertEqual(len(parser.ids), len(set(parser.ids)), "dashboard IDs must stay unique")
         self.assertNotIn('id="work-current"', page, "separate queue block must stay removed")
         self.assertNotIn(".nav-tasks{background", page, "menu item must not be permanently orange")
+        head = page[page.index('id="tasks-panel"'):page.index('id="work-registry"')]
+        for expected in ("work-cycle-toggle", "work-cycle-tick", "work-cycle-kill", "work-head-frame"):
+            self.assertIn(expected, head, "cycle controls must sit in the framed section header")
+        self.assertIn('id="work-running-count"', page)
         self.assertIn(".nav-tasks.needs-attention", page)
         self.assertIn("Остановить всё", page)
         self.assertIn("/v1/work-cycle/kill-switch", page)
