@@ -259,7 +259,7 @@ class WorkRegistryDashboardTests(unittest.TestCase):
         self.assertNotIn('id="work-current"', page, "separate queue block must stay removed")
         self.assertNotIn(".nav-tasks{background", page, "menu item must not be permanently orange")
         head = page[page.index('id="tasks-panel"'):page.index('id="work-registry"')]
-        for expected in ("work-cycle-toggle", "work-cycle-tick", "work-cycle-kill", "work-head-frame"):
+        for expected in ("work-cycle-toggle", "work-cycle-tick", "work-cycle-kill", "work-controls-frame"):
             self.assertIn(expected, head, "cycle controls must sit in the framed section header")
         self.assertIn('id="work-running-count"', page)
         self.assertIn(".nav-tasks.needs-attention", page)
