@@ -119,4 +119,25 @@ assert(context.__render(blank).text().includes('Пока нет подзадач
 
 assert(card.find((node) => node.className === 'work-row'), 'task must be a clickable tree row');
 
-console.log('Work registry DOM scenarios: 7 OK');
+// Action icon per task: what the system waits for from the owner.
+const actionIcon = (node) => node.find((n) => (n.className || '').startsWith('work-action-icon'));
+const waitText = (node) => { const box = node.find((n) => n.className === 'work-wait'); return box ? box.text() : ''; };
+const waiting = { ...item, pending_approvals: [{ id: 'approval-2', step_id: undefined, summary: 'Одобрить', kind: 'action' }] };
+const waitingCard = context.__render(waiting);
+assert(actionIcon(waitingCard).textContent === '✋', 'pending approval must show the hand icon');
+assert(actionIcon(waitingCard).title === 'Нужно от вас: решение по шагу', 'hand icon must explain the action');
+assert(waitText(waitingCard).includes('Система ждёт от вас: решение по шагу'), 'submenu must say what the system waits for');
+const noAction = context.__render({ ...item, status: 'active', pending_approvals: [] });
+assert(actionIcon(noAction).textContent === '', 'active task without decisions must show no action icon');
+assert(waitText(noAction).includes('Система ничего не ждёт от вас.'), 'submenu must say nothing is waited for');
+const needSteps = context.__render({ ...item, status: 'draft', steps: [], pending_approvals: [] });
+assert(actionIcon(needSteps).textContent === '✎', 'draft without subtasks must show the pencil icon');
+assert(waitText(needSteps).includes('добавить подзадачи'), 'pencil must mean: add subtasks');
+const readyScope = context.__render({ ...item, status: 'draft', pending_approvals: [] });
+assert(actionIcon(readyScope).textContent === '➜', 'draft with subtasks must show the arrow icon');
+assert(waitText(readyScope).includes('отправить на одобрение'), 'arrow must mean: send for approval');
+const budgetStop = context.__render({ ...item, status: 'paused', error_code: 'budget_exhausted', pending_approvals: [] });
+assert(actionIcon(budgetStop).textContent === '↻', 'budget stop must show the resume icon');
+assert(waitText(budgetStop).includes('продолжить задачу'), 'resume icon must mean: continue the task');
+
+console.log('Work registry DOM scenarios: 8 OK');
