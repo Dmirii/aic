@@ -23,7 +23,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .channels import Channel
 from .database import SQLiteStore
 from .commands import CHANNEL_CHAT, build_router
-from .goal_service import submit_goal
+from .goal_service import decide_goal_plan, submit_goal
 from .model_provider import ModelProvider
 from .task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 from .startup_notice import StartupSnapshot, build_startup_notice, send_startup_notice
@@ -436,7 +436,10 @@ def create_app(
             gap_limit=settings.gap_proposal_daily_limit,
         )
 
-    command_router = build_router(goal_handler)
+    def decide_handler(prefix: str, approve: bool) -> str:
+        return decide_goal_plan(store, prefix, approve)
+
+    command_router = build_router(goal_handler, decide_handler)
     remote_channels = RemoteChannelService(
         settings, store, orchestrator, image_search=image_search, command_router=command_router
     )

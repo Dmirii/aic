@@ -257,6 +257,8 @@ class WorkRegistryDashboardTests(unittest.TestCase):
                 self.assertIn(expected, ids)
         self.assertEqual(len(parser.ids), len(set(parser.ids)), "dashboard IDs must stay unique")
         self.assertNotIn('id="work-current"', page, "separate queue block must stay removed")
+        self.assertNotIn(".nav-tasks{background", page, "menu item must not be permanently orange")
+        self.assertIn(".nav-tasks.needs-attention", page)
         self.assertIn("Остановить всё", page)
         self.assertIn("/v1/work-cycle/kill-switch", page)
         self.assertNotIn("innerHTML", page[page.index("const workStatusLabels="):page.index("$('work-items-refresh')")])

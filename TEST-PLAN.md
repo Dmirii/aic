@@ -127,6 +127,17 @@ See [`STATUS-MONITOR.md`](STATUS-MONITOR.md) for the owner-controlled manual pro
 - Owner machine (stage 0 scenarios): step `done`, self-change `held` without blocking the queue, money budget `blocked` (`money_budget_required`), kill switch `disabled`, restart during a step → task `paused` / `interrupted_by_restart`, step `failed` without re-run. `ollama ps` showed `qwen3.5:9b` at `100% CPU`.
 - Pending owner checks: dashboard labels for `blocked`, `held`, `failed`, `done`; the 300 s background timeout decision; autostart after a real reboot with VPN and Docker (checklist 6a).
 
+## Phase J — chat approval, wording and limits (2026-12-26)
+
+| Что проверяется | Где | Статус |
+|---|---|---|
+| `/approve` и `/reject` по номеру, в чате и почте | `tests/test_goal_chat_approval.py`, `tests/test_goal_channels_and_limits.py` | автоматически |
+| 20 формулировок «курс USD/RUB» выбирают шаблон правилами | `tests/test_goal_channels_and_limits.py` | автоматически |
+| Дневной лимит предложений и сброс на следующий день | там же | автоматически |
+| Ваш тест на Windows: `/goal` → `/approve` → статус `active` | `docs/owner-test-guide.md`, раздел 5 | вручную, ждёт вас |
+| Формулировки с реальной моделью | — | не сделано |
+| Гонка на лимит, граница суток, часовой пояс, визуальная проверка блока задач | — | не сделано |
+
 ## Pass criteria and reporting
 
 Work-registry and cycle results are reported with the checklist in `docs/windows-checklist.md`, section 7.
