@@ -79,6 +79,14 @@ See [`TEST-PLAN.md`](TEST-PLAN.md) for the full status matrix and staged Windows
 - The current inline dashboard JavaScript passes `node --check` after the terminal UI rewrite. An earlier Node browser-stub smoke test passed for local-voice filtering (including refusal of remote voices), manual playback, opt-in auto-play and long-answer chunking; the speech runtime code was not changed by this visual redesign.
 - API tests use fake model providers and temporary directories/databases; SearXNG tests use `httpx.MockTransport`, research/fetch tests use fixtures, the new IMAP preflight uses fake IMAP objects, and remote tests use fake IMAP/SMTP. No live web query, public page fetch, Ollama, Telegram Bot API, Mail.ru or Docker image was used in Arena. The owner reports that a local AIC web-interface query returned the requested information on Windows; this is user-reported and not an Arena network test. The transferred Telegram-search route has not been live-tested. The new IMAP preflight has not been run on Windows; no Windows account secrets, native dialog, browser rendering or tablet were tested here.
 
+## Goal approval in chat, wording and limits (2026-12-26)
+
+- `/approve <номер>` и `/reject <номер>` — глобальные команды для чата, Telegram и почты; номер — первые 8 символов задачи из ответа `/goal` (`app/goal_service.py: decide_goal_plan`).
+- Блок `telegram-owner` без настройки: сообщение называет переменные `.env`.
+- Блок «Автоматический режим» описывает уровень 3 (запуск после одобрения).
+- Тесты: `tests/test_goal_chat_approval.py`, `tests/test_goal_channels_and_limits.py` (набор из 20 формулировок для правил, почта через общий роутер, дневной лимит, отсутствие источника).
+- Не покрыто: модель (набор формулировок проверен только правилами), гонка на лимит при параллельных запросах, смена часового пояса.
+
 ## Not done / next increments
 
 0. Work cycle has not been run against a live Ollama model, in a real browser or on Windows. Follow `docs/windows-checklist.md`. Scheduled background ticks are only verified against fakes and the local server.
