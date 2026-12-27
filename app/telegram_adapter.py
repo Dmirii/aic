@@ -12,6 +12,7 @@ import httpx
 
 from .channels import Channel
 from .commands import CHANNEL_TELEGRAM, build_router, default_registry, parse_command
+from .image_command import TELEGRAM_QUOTA_EVENT, lookup_images
 from .database import SQLiteStore
 from .remote_common import RemoteConversationProcessor, clip_text, pseudonymous_key
 from .search_provider import ImageResult, SearchUnavailable
@@ -51,7 +52,6 @@ def _clip_telegram_caption(value: str, maximum_utf16_units: int = 1024) -> str:
     return "".join(kept).rstrip() + "…"
 
 
-IMAGE_QUERY_MAX_CHARS = 200
 
 
 class TelegramBotAdapter:
@@ -397,45 +397,21 @@ class TelegramBotAdapter:
         raise ValueError("Telegram did not accept the voice reply.")
 
     async def _handle_image_command(self, chat_id: int, user_id: int, query: str) -> None:
-        if not query:
-            await self._send_text(chat_id, "Напишите запрос после команды, например: /image ромашка")
-            return
-        if len(query) > IMAGE_QUERY_MAX_CHARS:
-            await self._send_text(chat_id, "Запрос для картинки слишком длинный.")
-            return
-        if self._image_search is None:
-            await self._send_text(chat_id, "Поиск картинок выключен в настройках AIC.")
-            return
-        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
-        used = await asyncio.to_thread(
-            self._store.count_outcome_events_since, "telegram_photo", Channel.TELEGRAM, "sent", since
+        lookup = await asyncio.to_thread(
+            lookup_images, self._store, self._settings, self._image_search, query, CHANNEL_TELEGRAM
         )
-        daily_limit = self._settings.image_daily_limit
-        remaining = daily_limit - used
-        if remaining <= 0:
-            await self._send_text(
-                chat_id,
-                f"Лимит картинок на сутки исчерпан ({daily_limit} из {daily_limit}). Попробуйте позже.",
-            )
-            return
-        target = min(remaining, self._settings.image_per_command)
-        try:
-            candidates = await asyncio.to_thread(self._image_search, query, target + 3)
-        except SearchUnavailable:
-            await self._send_text(chat_id, "Поиск картинок сейчас недоступен.")
-            return
-        if not candidates:
-            await self._send_text(chat_id, "Не нашёл подходящих картинок.")
+        if lookup.error is not None:
+            await self._send_text(chat_id, lookup.error)
             return
         session_id = pseudonymous_key("tg", str(user_id))
         sent = 0
-        for image in candidates:
-            if sent >= target:
+        for image in lookup.candidates:
+            if sent >= lookup.target:
                 break
             delivered = await self._send_photo(chat_id, image)
             await asyncio.to_thread(
                 self._store.record_event,
-                "telegram_photo",
+                TELEGRAM_QUOTA_EVENT,
                 Channel.TELEGRAM,
                 session_id,
                 "sent" if delivered else "failed",
