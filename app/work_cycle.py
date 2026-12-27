@@ -17,6 +17,7 @@ import json
 import logging
 import re
 import threading
+import time
 from datetime import datetime
 from typing import Any, Callable
 
@@ -99,6 +100,8 @@ class WorkCycle:
             if not self.store.claim_step(step_id):
                 continue
 
+            # Duration is only recorded for later analysis; no timeout is applied (owner decision 2026-12-26).
+            started = time.perf_counter()
             try:
                 output = self._execute(candidate)
             except ConnectorUnavailable as exc:
@@ -114,10 +117,11 @@ class WorkCycle:
                 held += 1
                 continue
 
+            duration_ms = round((time.perf_counter() - started) * 1000)
             self.store.record_step_result(step_id, output)
             self.store.complete_step(step_id, candidate["step_title"])
             self.store.complete_item_if_done(candidate["work_item_id"])
-            self._journal("work_step_done", f"{kind}: {candidate['step_title']}")
+            self._journal("work_step_done", f"{kind}: {candidate['step_title']}; {duration_ms} мс")
             executed.append({"step_id": step_id, "action_kind": kind})
 
         return {"status": "ran", "executed": len(executed), "held": held, "steps": executed}

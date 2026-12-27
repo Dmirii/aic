@@ -1116,6 +1116,16 @@ function workFilterMatch(item){
   if(workFilter==='done')return done;
   return !done;
 }
+// Display order, most urgent first (owner decision 2026-12-26):
+// 0 waiting for the owner's decision, 1 blocked or paused, 2 draft awaiting approval or subtasks,
+// 3 running, 4 finished. Array.prototype.sort is stable, so the server order is kept within a rank.
+function workAttentionRank(item){
+  if(workIsQueued(item))return 0;
+  if(item.status==='paused')return 1;
+  if(item.status==='draft')return 2;
+  if(item.status==='active')return 3;
+  return 4;
+}
 function renderWorkList(){
   const list=$('work-items-rows');if(!list)return;
   list.replaceChildren();
@@ -1129,7 +1139,8 @@ function renderWorkList(){
     list.appendChild(workEl('div','entry',workCache.length?'В этом фильтре задач нет.':'Задач пока нет. Напишите в чате /goal и цель.'));
     return;
   }
-  for(const item of shown)list.appendChild(renderWorkItem(item,workCache.indexOf(item)+1));
+  const ordered=shown.slice().sort((a,b)=>workAttentionRank(a)-workAttentionRank(b));
+  for(const item of ordered)list.appendChild(renderWorkItem(item,workCache.indexOf(item)+1));
 }
 $('work-items-refresh').addEventListener('click',loadWorkItems);
 for(const b of document.querySelectorAll('[data-work-filter]'))b.addEventListener('click',()=>{workFilter=b.dataset.workFilter;renderWorkList();});
