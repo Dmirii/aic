@@ -76,6 +76,54 @@ def stop_text(store: Any) -> str:
     return f"Цикл остановлен. Приостановлено задач: {result['paused_items']}. Включить снова можно в дашборде."
 
 
+_STEP_MARKS = {"done": "✓", "failed": "✗", "held": "⏸", "blocked": "⛔", "cancelled": "—"}
+
+
+def project_text(store: Any, channel: str, session_id: str, prefix: str) -> str:
+    """Bind this chat session to one open task by its number from /tasks."""
+    prefix = (prefix or "").strip().lower()
+    if len(prefix) < _MIN_PREFIX:
+        return "Укажите номер задачи из /tasks, например: /project 1a2b3c4d"
+    matches = [
+        item for item in store.list_work_items(limit=200)
+        if item.get("status") in _OPEN_STATUSES and item["id"].lower().startswith(prefix)
+    ]
+    if not matches:
+        return "Открытой задачи с таким номером нет. Проверьте номер в /tasks."
+    if len(matches) > 1:
+        return "Номер не однозначен. Укажите больше символов из /tasks."
+    store.bind_session_project(channel, session_id, matches[0]["id"])
+    return f"Задача «{matches[0].get('title', '')}» выбрана для этого чата. Ход: /progress"
+
+
+def progress_text(store: Any, channel: str, session_id: str) -> str:
+    """Status and steps of the task bound to this chat session; no step parameters are shown."""
+    work_item_id = store.session_project_id(channel, session_id)
+    item = store.get_work_item(work_item_id) if work_item_id else None
+    if item is None:
+        return "Задача для этого чата не выбрана. Список: /tasks, выбор: /project <номер>"
+    status = _STATUS_LABELS.get(item.get("status", ""), item.get("status", ""))
+    lines = [
+        f"«{item.get('title', '')}» — {status}",
+        f"Шагов использовано: {item.get('steps_used', 0)} из {item.get('step_budget', 0)}",
+    ]
+    steps = item.get("steps") or []
+    if not steps:
+        lines.append("Шагов пока нет.")
+    for step in steps:
+        mark = _STEP_MARKS.get(step.get("status", ""), "…")
+        lines.append(f"{mark} {step.get('position', '')}. {step.get('title', '')}")
+    return "\n".join(lines)
+
+
+def session_command_text(store: Any, name: str, channel: str, args: str, session_id: str) -> str:
+    if name == "project":
+        return project_text(store, channel, session_id, args)
+    if name == "progress":
+        return progress_text(store, channel, session_id)
+    raise ValueError(f"Unknown session command: {name}")
+
+
 def task_command_text(store: Any, name: str, args: str) -> str:
     if name == "tasks":
         return tasks_text(store)

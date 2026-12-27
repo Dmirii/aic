@@ -78,14 +78,22 @@ UNKNOWN_COMMAND_REPLY = "Такой команды нет. Список кома
 class CommandRouter:
     """Global dispatch: every channel calls the same `execute`; handlers are registered once."""
 
-    def __init__(self, registry: CommandRegistry, handlers: dict[str, CommandHandler]) -> None:
-        unknown = set(handlers) - {spec.name for spec in registry.available(CHANNEL_CHAT) + registry.available(CHANNEL_TELEGRAM) + registry.available(CHANNEL_MAIL)}
+    def __init__(
+        self,
+        registry: CommandRegistry,
+        handlers: dict[str, CommandHandler],
+        session_handlers: dict[str, Callable[[str, str, str | None], str]] | None = None,
+    ) -> None:
+        session_handlers = dict(session_handlers or {})
+        unknown = set(handlers) | set(session_handlers)
+        unknown -= {spec.name for spec in registry.available(CHANNEL_CHAT) + registry.available(CHANNEL_TELEGRAM) + registry.available(CHANNEL_MAIL)}
         if unknown:
             raise ValueError(f"Handlers for unregistered commands: {sorted(unknown)}")
         self._registry = registry
         self._handlers = dict(handlers)
+        self._session_handlers = session_handlers
 
-    def execute(self, text: str, channel: str) -> str | None:
+    def execute(self, text: str, channel: str, session_id: str | None = None) -> str | None:
         """Reply text for a command this channel may run; None when the text is not such a command.
 
         A command that exists but has no global handler (for example /image, which needs
@@ -96,6 +104,8 @@ class CommandRouter:
         if parsed is None:
             return None
         name, args = parsed
+        if name in self._session_handlers and self._registry.supports(name, channel):
+            return self._session_handlers[name](channel, args, session_id)
         if not self._registry.supports(name, channel):
             # Owner decision 2026-12-26: a slash command that is not in the registry gets a fixed answer
             # on every channel, instead of going to the model or being silently refused.
@@ -111,6 +121,7 @@ def build_router(
     decide_handler: Callable[[str, bool], str] | None = None,
     image_handler: Callable[[str, str], str] | None = None,
     task_handler: Callable[[str, str], str] | None = None,
+    session_handler: Callable[[str, str, str | None, str], str] | None = None,
 ) -> CommandRouter:
     """The one router for the application. `goal_handler` is the planner (None = planning off).
 
@@ -152,6 +163,14 @@ def build_router(
             return None
         return image_handler(channel, args)
 
+    def session_command(name: str) -> Callable[[str, str, str | None], str]:
+        def run(channel: str, args: str, session_id: str | None) -> str:
+            if session_handler is None or session_id is None:
+                return "Проекты доступны в локальном чате."
+            return session_handler(name, channel, args, session_id)
+
+        return run
+
     return CommandRouter(
         registry,
         {
@@ -165,6 +184,7 @@ def build_router(
             "resume": task_command("resume"),
             "stop": task_command("stop"),
         },
+        {"project": session_command("project"), "progress": session_command("progress")},
     )
 
 
@@ -198,6 +218,10 @@ def default_registry() -> CommandRegistry:
             frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT, CHANNEL_MAIL}),
         )
     )
+    registry.register(
+        CommandSpec("project", "выбрать задачу для этого чата: /project <номер из /tasks>", frozenset({CHANNEL_CHAT}))
+    )
+    registry.register(CommandSpec("progress", "ход выбранной задачи и её шаги", frozenset({CHANNEL_CHAT})))
     for name, description in (
         ("tasks", "список открытых задач и их статус"),
         ("pause", "приостановить задачу по номеру из /tasks: /pause <номер>"),

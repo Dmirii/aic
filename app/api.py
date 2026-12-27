@@ -23,7 +23,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .channels import Channel
 from .database import SQLiteStore
 from .image_command import image_text_reply
-from .task_control import task_command_text
+from .task_control import session_command_text, task_command_text
 from .commands import CHANNEL_CHAT, build_router
 from .goal_service import decide_goal_plan, submit_goal
 from .model_provider import ModelProvider
@@ -447,7 +447,10 @@ def create_app(
     def task_handler(name: str, args: str) -> str:
         return task_command_text(store, name, args)
 
-    command_router = build_router(goal_handler, decide_handler, image_handler, task_handler)
+    def session_handler(name: str, channel: str, args: str, session_id: str) -> str:
+        return session_command_text(store, name, channel, args, session_id)
+
+    command_router = build_router(goal_handler, decide_handler, image_handler, task_handler, session_handler)
     remote_channels = RemoteChannelService(
         settings, store, orchestrator, image_search=image_search, command_router=command_router
     )
@@ -1446,7 +1449,7 @@ def create_app(
     @app.post("/v1/chat", response_model=ChatResponse)
     def chat(body: ChatRequest) -> ChatResponse:
         session_id = body.session_id or uuid4()
-        command_reply = command_router.execute(body.message, CHANNEL_CHAT)
+        command_reply = command_router.execute(body.message, CHANNEL_CHAT, str(session_id))
         if command_reply is not None:
             return ChatResponse(session_id=session_id, channel="local", reply=command_reply)
         data_source: Literal["none", "yandex_mail", "yandex_disk"] = "none"
