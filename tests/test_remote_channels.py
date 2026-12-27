@@ -715,7 +715,7 @@ class TelegramAdapterTests(unittest.TestCase):
         self.assertEqual(len(self.model.calls), 0)
         self.assertEqual(self.store.status_summary()["messages"], 0)
         self.assertEqual(len(sent), 1)
-        self.assertIn("не поддерживаются", str(sent[0]["text"]))
+        self.assertIn("Такой команды нет", str(sent[0]["text"]))
 
     def test_failed_telegram_send_reuses_saved_reply_without_recalling_model(self) -> None:
         attempts = 0
@@ -922,7 +922,7 @@ class MailruAdapterTests(unittest.TestCase):
         self.assertEqual(len(self.smtp_clients), 2)
         for client in self.smtp_clients:
             outgoing = client.messages[0][0]
-            self.assertIn("Команды и вложения не поддерживаются", outgoing.get_content())
+            self.assertIn("Такой команды нет", outgoing.get_content())
 
     @staticmethod
     def _plain_message(sender: str = "friend@example.org", body: bytes = b"Hello from mail.") -> dict[str, bytes]:

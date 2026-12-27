@@ -72,6 +72,9 @@ class CommandRegistry:
 CommandHandler = Callable[[str, str], str]
 
 
+UNKNOWN_COMMAND_REPLY = "Такой команды нет. Список команд: /help"
+
+
 class CommandRouter:
     """Global dispatch: every channel calls the same `execute`; handlers are registered once."""
 
@@ -94,7 +97,9 @@ class CommandRouter:
             return None
         name, args = parsed
         if not self._registry.supports(name, channel):
-            return None
+            # Owner decision 2026-12-26: a slash command that is not in the registry gets a fixed answer
+            # on every channel, instead of going to the model or being silently refused.
+            return UNKNOWN_COMMAND_REPLY
         handler = self._handlers.get(name)
         if handler is None:
             return None
