@@ -2,6 +2,7 @@
 
 Owner decision 2026-12-26: task control is a command in the shared registry, so chat, Telegram and
 mail behave the same. The number is the first 8 characters of a task id, as shown by /tasks.
+/resume <номер> returns a paused task to running; it does not re-enable the cycle after /stop.
 """
 
 from __future__ import annotations
@@ -30,23 +31,42 @@ def tasks_text(store: Any) -> str:
     return "\n".join(lines)
 
 
-def pause_text(store: Any, prefix: str) -> str:
-    """Pause one running task by its number from /tasks."""
+def _move(store: Any, prefix: str, status: str, action: str, empty: str, done: str, failed: str) -> str:
     prefix = (prefix or "").strip().lower()
     if len(prefix) < _MIN_PREFIX:
-        return "Укажите номер задачи из /tasks, например: /pause 1a2b3c4d"
+        return f"Укажите номер задачи из /tasks, например: /{action} 1a2b3c4d"
     matches = [
-        item for item in store.list_work_items(status="active", limit=200)
+        item for item in store.list_work_items(status=status, limit=200)
         if item["id"].lower().startswith(prefix)
     ]
     if not matches:
-        return "Выполняющейся задачи с таким номером нет. Проверьте номер в /tasks."
+        return empty
     if len(matches) > 1:
         return "Номер не однозначен. Укажите больше символов из /tasks."
-    item = store.set_work_item_status(matches[0]["id"], "pause")
+    item = store.set_work_item_status(matches[0]["id"], action)
     if item is None:
-        return "Задачу сейчас нельзя приостановить."
-    return f"Задача «{item.get('title', '')}» приостановлена. Возобновить можно в дашборде."
+        return failed
+    return done.format(title=item.get("title", ""))
+
+
+def pause_text(store: Any, prefix: str) -> str:
+    """Pause one running task by its number from /tasks."""
+    return _move(
+        store, prefix, "active", "pause",
+        empty="Выполняющейся задачи с таким номером нет. Проверьте номер в /tasks.",
+        done="Задача «{title}» приостановлена. Возобновить: /resume <номер>.",
+        failed="Задачу сейчас нельзя приостановить.",
+    )
+
+
+def resume_text(store: Any, prefix: str) -> str:
+    """Return one paused task to running by its number from /tasks."""
+    return _move(
+        store, prefix, "paused", "resume",
+        empty="Приостановленной задачи с таким номером нет. Проверьте номер в /tasks.",
+        done="Задача «{title}» снова выполняется.",
+        failed="Задачу сейчас нельзя возобновить.",
+    )
 
 
 def stop_text(store: Any) -> str:
@@ -61,6 +81,8 @@ def task_command_text(store: Any, name: str, args: str) -> str:
         return tasks_text(store)
     if name == "pause":
         return pause_text(store, args)
+    if name == "resume":
+        return resume_text(store, args)
     if name == "stop":
         return stop_text(store)
     raise ValueError(f"Unknown task command: {name}")

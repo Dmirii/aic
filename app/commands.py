@@ -162,6 +162,7 @@ def build_router(
             "image": image_command,
             "tasks": task_command("tasks"),
             "pause": task_command("pause"),
+            "resume": task_command("resume"),
             "stop": task_command("stop"),
         },
     )
@@ -200,6 +201,7 @@ def default_registry() -> CommandRegistry:
     for name, description in (
         ("tasks", "список открытых задач и их статус"),
         ("pause", "приостановить задачу по номеру из /tasks: /pause <номер>"),
+        ("resume", "вернуть приостановленную задачу: /resume <номер>"),
         ("stop", "аварийная остановка: цикл выключен, выполняющиеся задачи приостановлены"),
     ):
         registry.register(CommandSpec(name, description, frozenset({CHANNEL_CHAT, CHANNEL_TELEGRAM, CHANNEL_MAIL})))

@@ -29,7 +29,7 @@ class TaskControlCommandTests(unittest.TestCase):
 
     def test_commands_are_registered_for_every_channel(self) -> None:
         registry = default_registry()
-        for name in ("tasks", "pause", "stop"):
+        for name in ("tasks", "pause", "resume", "stop"):
             for channel in (CHANNEL_CHAT, CHANNEL_TELEGRAM, CHANNEL_MAIL):
                 self.assertTrue(registry.supports(name, channel), (name, channel))
 
@@ -53,6 +53,17 @@ class TaskControlCommandTests(unittest.TestCase):
         reply = self.router.execute(f"/pause {item['id'][:8]}", CHANNEL_CHAT)
         self.assertIn("приостановлена", reply)
         self.assertEqual(self.store.get_work_item(item["id"])["status"], "paused")
+
+    def test_resume_returns_a_paused_task_to_running(self) -> None:
+        item = self._item("Курс", status="paused")
+        reply = self.router.execute(f"/resume {item['id'][:8]}", CHANNEL_CHAT)
+        self.assertIn("снова выполняется", reply)
+        self.assertEqual(self.store.get_work_item(item["id"])["status"], "active")
+
+    def test_resume_ignores_running_tasks(self) -> None:
+        item = self._item("Курс", status="active")
+        reply = self.router.execute(f"/resume {item['id'][:8]}", CHANNEL_CHAT)
+        self.assertIn("Приостановленной задачи с таким номером нет", reply)
 
     def test_stop_disables_the_cycle_and_pauses_running_tasks(self) -> None:
         item = self._item("Курс", status="active")
