@@ -33,8 +33,8 @@ class CommandRegistryTests(unittest.TestCase):
     def test_default_commands_are_channel_scoped(self) -> None:
         registry = default_registry()
         self.assertTrue(registry.supports("image", CHANNEL_TELEGRAM))
-        self.assertFalse(registry.supports("image", CHANNEL_CHAT))
-        self.assertFalse(registry.supports("image", CHANNEL_MAIL))
+        self.assertTrue(registry.supports("image", CHANNEL_CHAT))
+        self.assertTrue(registry.supports("image", CHANNEL_MAIL))
         self.assertTrue(registry.supports("help", CHANNEL_MAIL))
         self.assertFalse(registry.supports("unknown", CHANNEL_TELEGRAM))
 
@@ -44,7 +44,7 @@ class CommandRegistryTests(unittest.TestCase):
         chat = registry.help_text(CHANNEL_CHAT)
         self.assertIn("/image", telegram)
         self.assertIn("/help", telegram)
-        self.assertNotIn("/image", chat)
+        self.assertIn("/image", chat)
         self.assertIn("/help", chat)
 
     def test_duplicate_and_unknown_channel_are_rejected(self) -> None:

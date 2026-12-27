@@ -109,10 +109,13 @@ class CommandRouter:
 def build_router(
     goal_handler: Callable[[str], dict[str, Any]] | None,
     decide_handler: Callable[[str, bool], str] | None = None,
+    image_handler: Callable[[str, str], str] | None = None,
 ) -> CommandRouter:
     """The one router for the application. `goal_handler` is the planner (None = planning off).
 
     `decide_handler(prefix, approve)` records the owner's decision on a `/goal` plan.
+    `image_handler(channel, query)` is the shared `/image` lookup; Telegram returns None from it
+    because the Telegram adapter delivers photos itself.
     """
 
     registry = default_registry()
@@ -135,9 +138,20 @@ def build_router(
             return "Решения по задачам сейчас недоступны."
         return decide_handler(args, False)
 
+    def image_command(channel: str, args: str) -> str | None:
+        if image_handler is None or channel == CHANNEL_TELEGRAM:
+            return None
+        return image_handler(channel, args)
+
     return CommandRouter(
         registry,
-        {"help": help_command, "goal": goal_command, "approve": approve_command, "reject": reject_command},
+        {
+            "help": help_command,
+            "goal": goal_command,
+            "approve": approve_command,
+            "reject": reject_command,
+            "image": image_command,
+        },
     )
 
 
@@ -154,7 +168,7 @@ def default_registry() -> CommandRegistry:
         CommandSpec(
             "image",
             "найти и прислать до 3 картинок: /image <запрос>",
-            frozenset({CHANNEL_TELEGRAM}),
+            frozenset({CHANNEL_CHAT, CHANNEL_TELEGRAM, CHANNEL_MAIL}),
         )
     )
     registry.register(

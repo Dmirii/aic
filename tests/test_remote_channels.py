@@ -913,7 +913,7 @@ class MailruAdapterTests(unittest.TestCase):
         imap = FakeIMAP(
             {
                 1: self._plain_message(body=b"/nosuch please"),
-                2: self._plain_message(body=b"/image cats"),
+                2: self._plain_message(body=b"/nosuch2 cats"),
             }
         )
         adapter = self._adapter(lambda: imap, command_router=router)
