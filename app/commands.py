@@ -110,6 +110,7 @@ def build_router(
     goal_handler: Callable[[str], dict[str, Any]] | None,
     decide_handler: Callable[[str, bool], str] | None = None,
     image_handler: Callable[[str, str], str] | None = None,
+    task_handler: Callable[[str, str], str] | None = None,
 ) -> CommandRouter:
     """The one router for the application. `goal_handler` is the planner (None = planning off).
 
@@ -138,6 +139,14 @@ def build_router(
             return "Решения по задачам сейчас недоступны."
         return decide_handler(args, False)
 
+    def task_command(name: str) -> Callable[[str, str], str]:
+        def run(channel: str, args: str) -> str:
+            if task_handler is None:
+                return "Управление задачами сейчас недоступно."
+            return task_handler(name, args)
+
+        return run
+
     def image_command(channel: str, args: str) -> str | None:
         if image_handler is None or channel == CHANNEL_TELEGRAM:
             return None
@@ -151,6 +160,9 @@ def build_router(
             "approve": approve_command,
             "reject": reject_command,
             "image": image_command,
+            "tasks": task_command("tasks"),
+            "pause": task_command("pause"),
+            "stop": task_command("stop"),
         },
     )
 
@@ -185,6 +197,12 @@ def default_registry() -> CommandRegistry:
             frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT, CHANNEL_MAIL}),
         )
     )
+    for name, description in (
+        ("tasks", "список открытых задач и их статус"),
+        ("pause", "приостановить задачу по номеру из /tasks: /pause <номер>"),
+        ("stop", "аварийная остановка: цикл выключен, выполняющиеся задачи приостановлены"),
+    ):
+        registry.register(CommandSpec(name, description, frozenset({CHANNEL_CHAT, CHANNEL_TELEGRAM, CHANNEL_MAIL})))
     registry.register(
         CommandSpec(
             "goal",
