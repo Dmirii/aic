@@ -2385,8 +2385,12 @@ class SQLiteStore:
             return []
         limit = min(limit, 200)
         with self._connection() as connection:
+            # The main task's title is read from the task table; the journal itself keeps only the id.
             rows = connection.execute(
-                "SELECT * FROM journal_entries ORDER BY created_at DESC, id DESC LIMIT ?", (limit,)
+                """SELECT j.*, w.title AS work_item_title
+                   FROM journal_entries j LEFT JOIN work_items w ON w.id = j.work_item_id
+                   ORDER BY j.created_at DESC, j.id DESC LIMIT ?""",
+                (limit,),
             ).fetchall()
         return [dict(row) for row in rows]
 

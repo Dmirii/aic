@@ -601,7 +601,7 @@ function renderJournal(){
   for(const item of shown){
     const row=document.createElement('div');row.className='entry';
     const summary=String(item.summary||'');
-    const taskPart=item.work_item_id?`Задача ${String(item.work_item_id).slice(0,8)} · `:'';
+    const taskPart=item.work_item_id?`Задача ${String(item.work_item_id).slice(0,8)}${item.work_item_title?' · '+item.work_item_title:''} · `:'';
     row.textContent=`${shortJournalDate(item.created_at)} · ${interfaceLabel('journalEvent',item.event_type)} · ${taskPart}${journalMode==='brief'?summary.slice(0,90):summary}`;
     if(journalMode==='full'&&item.source_ref){const ref=document.createElement('div');ref.className='small';ref.textContent=`Источник: ${item.source_ref}`;row.appendChild(ref);}
     box.appendChild(row);

@@ -80,6 +80,9 @@ class WorkCycleEvalTests(unittest.TestCase):
                 "SELECT work_item_id FROM journal_entries WHERE event_type = 'work_step_done'")}
         self.assertEqual(ids, {main_id})
         self.assertEqual(self.store.root_work_item_id(sub["id"]), main_id)
+        done = [row for row in self.store.list_journal(50) if row["event_type"] == "work_step_done"]
+        self.assertTrue(done)
+        self.assertTrue(all(row["work_item_title"] == "Поддержка знаний" for row in done))
 
     def test_e1_cycle_is_disabled_by_default(self) -> None:
         self._aic_item([("Черновик", "draft.write_internal")])
