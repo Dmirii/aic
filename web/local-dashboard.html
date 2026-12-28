@@ -809,7 +809,9 @@ Promise.all([loadStatus(),loadTasks(),loadModelSettings(),loadProfile(),loadMemo
   }
 })();
 const workStatusLabels={draft:'Черновик',awaiting_approval:'Ждёт вашего решения',active:'Выполняется',paused:'Остановлена',completed:'Готово',cancelled:'Отменена'};
-const workTaskGlyphs={draft:'○',awaiting_approval:'⏸',active:'▶',paused:'‖',completed:'✓',cancelled:'—'};
+const workTaskGlyphs={draft:'○',awaiting_approval:'⏳',active:'▶',paused:'‖',completed:'✓',cancelled:'—'};
+// Owner decision (2026-12-28): only the two ambiguous statuses get a visible word next to the icon.
+const workStatusHints={draft:'не отправлена на одобрение',awaiting_approval:'ждёт одобрения'};
 const workStepLabels={pending:'ждёт очереди',awaiting_approval:'ждёт вашего решения',authorized:'разрешён, ждёт запуска',running:'выполняется',done:'выполнен',failed:'ошибка',held:'ждёт решения владельца',blocked:'не разрешён политикой',cancelled:'отменён'};
 const workHandlerLabels={internal:'выполняет AIC',proposal_only:'только предложение',none:'нет исполнителя — не выполнится'};
 const workOriginLabels={global:'Глобальная (семья)',aic:'AIC',user:'Моя задача'};
@@ -964,6 +966,7 @@ function renderWorkItem(item,taskNo){
   const row=workEl('div','work-row');row.setAttribute('role','button');row.tabIndex=0;row.setAttribute('aria-expanded',String(expanded));
   row.appendChild(workEl('span','work-glyph',expanded?'▾':'▸'));
   const statusIcon=workEl('span','work-status-icon',workTaskGlyphs[item.status]||'•');statusIcon.title=workStatusLabels[item.status]||item.status;row.appendChild(statusIcon);
+  if(workStatusHints[item.status])row.appendChild(workEl('span','work-status-hint small',workStatusHints[item.status]));
   const actionNow=workActionFor(item);
   const actionIcon=workEl('span','work-action-icon'+(actionNow?' on':''),actionNow?actionNow.glyph:'');
   actionIcon.title=actionNow?`Нужно от вас: ${actionNow.label}`:'От вас ничего не нужно';actionIcon.setAttribute('aria-label',actionIcon.title);row.appendChild(actionIcon);
