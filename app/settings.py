@@ -122,6 +122,9 @@ class Settings:
     port: int = 8000
     telegram_bot_token: str | None = field(default=None, repr=False)
     telegram_allowed_user_ids: frozenset[int] = field(default_factory=frozenset, repr=False)
+    telegram_owner_user_ids: frozenset[int] = field(default_factory=frozenset, repr=False)
+    mailru_commands_enabled: bool = False
+    mailru_authserv_id: str = "mx.mail.ru"
     mailru_address: str | None = field(default=None, repr=False)
     mailru_app_password: str | None = field(default=None, repr=False)
     mailru_allowed_senders: frozenset[str] = field(default_factory=frozenset, repr=False)
@@ -186,6 +189,13 @@ class Settings:
         telegram_allowed_user_ids = _telegram_user_ids("AIC_TELEGRAM_ALLOWED_USER_IDS")
         if telegram_bot_token and re.fullmatch(r"[0-9]{6,15}:[A-Za-z0-9_-]{20,}", telegram_bot_token) is None:
             raise ValueError("AIC_TELEGRAM_BOT_TOKEN has an invalid format")
+        telegram_owner_user_ids = _telegram_user_ids("AIC_TELEGRAM_OWNER_USER_IDS")
+        if telegram_owner_user_ids and not telegram_owner_user_ids <= telegram_allowed_user_ids:
+            raise ValueError("AIC_TELEGRAM_OWNER_USER_IDS must be a subset of AIC_TELEGRAM_ALLOWED_USER_IDS")
+        if len(telegram_allowed_user_ids) > 1 and not telegram_owner_user_ids:
+            raise ValueError("AIC_TELEGRAM_OWNER_USER_IDS is required when more than one user is allowed")
+        if not telegram_owner_user_ids:
+            telegram_owner_user_ids = telegram_allowed_user_ids  # one allowed user is the owner
         if bool(telegram_bot_token) != bool(telegram_allowed_user_ids):
             raise ValueError("AIC_TELEGRAM_BOT_TOKEN and AIC_TELEGRAM_ALLOWED_USER_IDS must be configured together")
         telegram_voice_replies_enabled = _boolean("AIC_TELEGRAM_VOICE_REPLIES_ENABLED", False)
@@ -299,6 +309,9 @@ class Settings:
             local_files_root=PROJECT_ROOT / "data" / "aic-files",
             telegram_bot_token=telegram_bot_token,
             telegram_allowed_user_ids=telegram_allowed_user_ids,
+            telegram_owner_user_ids=telegram_owner_user_ids,
+            mailru_commands_enabled=_boolean("AIC_MAILRU_COMMANDS_ENABLED", False),
+            mailru_authserv_id=os.getenv("AIC_MAILRU_AUTHSERV_ID", "mx.mail.ru").strip().lower() or "mx.mail.ru",
             mailru_address=mailru_address,
             mailru_app_password=mailru_app_password,
             mailru_allowed_senders=mailru_allowed_senders,

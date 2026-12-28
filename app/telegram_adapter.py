@@ -73,6 +73,7 @@ class TelegramBotAdapter:
             raise ValueError("Telegram token and a non-empty user allowlist are required.")
         self._token = settings.telegram_bot_token
         self._allowed_user_ids = settings.telegram_allowed_user_ids
+        self._owner_user_ids = settings.telegram_owner_user_ids
         self._settings = settings
         self._store = store
         self._processor = processor
@@ -237,7 +238,7 @@ class TelegramBotAdapter:
             or not set(message).issubset(_TEXT_MESSAGE_FIELDS)
         ):
             return True
-        reply = self._router.execute(text, CHANNEL_TELEGRAM)
+        reply = self._router.execute(text, CHANNEL_TELEGRAM, is_owner=user_id in self._owner_user_ids)
         if reply is not None:
             await self._send_text(chat_id, reply)
             return True

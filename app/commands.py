@@ -73,6 +73,9 @@ CommandHandler = Callable[[str, str], str]
 
 
 UNKNOWN_COMMAND_REPLY = "Такой команды нет. Список команд: /help"
+OWNER_ONLY_REPLY = "Эта команда доступна только владельцу."
+# Owner decision 2026-12-26: task control and project commands are owner-only; participants get /help, /goal, /image.
+OWNER_ONLY_COMMANDS = frozenset({"approve", "reject", "pause", "resume", "stop", "tasks", "project", "progress"})
 
 
 class CommandRouter:
@@ -93,7 +96,7 @@ class CommandRouter:
         self._handlers = dict(handlers)
         self._session_handlers = session_handlers
 
-    def execute(self, text: str, channel: str, session_id: str | None = None) -> str | None:
+    def execute(self, text: str, channel: str, session_id: str | None = None, is_owner: bool = False) -> str | None:
         """Reply text for a command this channel may run; None when the text is not such a command.
 
         A command that exists but has no global handler (for example /image, which needs
@@ -104,12 +107,15 @@ class CommandRouter:
         if parsed is None:
             return None
         name, args = parsed
-        if name in self._session_handlers and self._registry.supports(name, channel):
-            return self._session_handlers[name](channel, args, session_id)
+        # Owner decision 2026-12-26: a slash command that is not in the registry gets a fixed answer
+        # on every channel, instead of going to the model or being silently refused.
         if not self._registry.supports(name, channel):
-            # Owner decision 2026-12-26: a slash command that is not in the registry gets a fixed answer
-            # on every channel, instead of going to the model or being silently refused.
             return UNKNOWN_COMMAND_REPLY
+        # The local chat is the owner's loopback interface, so it is the owner by definition.
+        if name in OWNER_ONLY_COMMANDS and not (is_owner or channel == CHANNEL_CHAT):
+            return OWNER_ONLY_REPLY
+        if name in self._session_handlers:
+            return self._session_handlers[name](channel, args, session_id)
         handler = self._handlers.get(name)
         if handler is None:
             return None

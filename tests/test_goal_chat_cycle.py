@@ -61,6 +61,7 @@ class GoalChatCycleTests(unittest.TestCase):
             local_files_root=self.root / "data" / "aic-files",
             telegram_bot_token=TOKEN if telegram else None,
             telegram_allowed_user_ids=frozenset({OWNER_CHAT}) if telegram else frozenset(),
+            telegram_owner_user_ids=frozenset({OWNER_CHAT}) if telegram else frozenset(),
         )
 
     def _start(self, *, telegram: bool = True) -> tuple[TestClient, SQLiteStore]:

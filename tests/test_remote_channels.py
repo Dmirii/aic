@@ -68,6 +68,7 @@ class SettingsTests(unittest.TestCase):
         env = {
             "AIC_TELEGRAM_BOT_TOKEN": TELEGRAM_TOKEN,
             "AIC_TELEGRAM_ALLOWED_USER_IDS": "123456789, 987654321,123456789",
+            "AIC_TELEGRAM_OWNER_USER_IDS": "123456789",
             "AIC_MAILRU_ADDRESS": "AIC.Box@Mail.example",
             "AIC_MAILRU_APP_PASSWORD": "application-password",
             "AIC_MAILRU_ALLOWED_SENDERS": "Friend@Example.com,second@example.org",
@@ -78,6 +79,8 @@ class SettingsTests(unittest.TestCase):
         with patch.dict(os.environ, env, clear=True):
             settings = Settings.from_env()
         self.assertEqual(settings.telegram_allowed_user_ids, frozenset({123456789, 987654321}))
+        self.assertEqual(settings.telegram_owner_user_ids, frozenset({123456789}))
+        self.assertFalse(settings.mailru_commands_enabled)
         self.assertEqual(settings.mailru_address, "aic.box@mail.example")
         self.assertEqual(settings.mailru_allowed_senders, frozenset({"friend@example.com", "second@example.org"}))
         self.assertEqual(settings.mailru_allowed_recipients, frozenset({"friend@example.com", "third@example.org"}))
@@ -845,6 +848,7 @@ class MailruAdapterTests(unittest.TestCase):
             base,
             database_path=root / "assistant.sqlite3",
             local_files_root=root / "aic-files",
+            mailru_commands_enabled=True,
         )
         self.store = SQLiteStore(self.settings.database_path)
         self.store.initialize()
@@ -924,10 +928,39 @@ class MailruAdapterTests(unittest.TestCase):
             outgoing = client.messages[0][0]
             self.assertIn("Такой команды нет", outgoing.get_content())
 
+    def test_mail_command_without_dkim_pass_is_ignored_entirely(self) -> None:
+        self.store.set_remote_channel_state("mailru", {"uidvalidity": 77, "last_uid": 0})
+        seen: list[str] = []
+        router = build_router(lambda goal: seen.append(goal) or {})
+        imap = FakeIMAP({1: self._plain_message(body=b"/goal anything", auth=None)})
+        adapter = self._adapter(lambda: imap, command_router=router)
+        adapter.poll_once()
+        self.assertEqual(seen, [])
+        self.assertEqual(self.model.calls, [])
+        self.assertEqual(self.smtp_clients, [])
+
+    def test_mail_commands_are_off_by_default(self) -> None:
+        self.store.set_remote_channel_state("mailru", {"uidvalidity": 77, "last_uid": 0})
+        seen: list[str] = []
+        router = build_router(lambda goal: seen.append(goal) or {})
+        imap = FakeIMAP({1: self._plain_message(body=b"/goal anything")})
+        adapter = self._adapter(lambda: imap, command_router=router)
+        self.settings = replace(self.settings, mailru_commands_enabled=False)
+        adapter = self._adapter(lambda: imap, command_router=router)
+        adapter.poll_once()
+        self.assertEqual(seen, [])
+        self.assertEqual(self.model.calls, [])
+
     @staticmethod
-    def _plain_message(sender: str = "friend@example.org", body: bytes = b"Hello from mail.") -> dict[str, bytes]:
+    def _plain_message(
+        sender: str = "friend@example.org",
+        body: bytes = b"Hello from mail.",
+        auth: str | None = "mx.mail.ru; dkim=pass header.d=example.org",
+    ) -> dict[str, bytes]:
+        auth_line = f"Authentication-Results: {auth}\r\n" if auth else ""
         headers = (
             f"From: {sender}\r\n"
+            f"{auth_line}"
             "Subject: AIC test\r\n"
             "Message-ID: <message-1@example.org>\r\n"
             "Content-Type: text/plain; charset=utf-8\r\n"

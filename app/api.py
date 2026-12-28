@@ -487,7 +487,7 @@ def create_app(
         connector_registry.register(
             TelegramOwnerConnector(
                 lambda chat_id, text: _send_owner_telegram(token, chat_id, text),
-                settings.telegram_allowed_user_ids,
+                settings.telegram_owner_user_ids,
                 lambda: bool(token),
                 self_send_enabled=settings.telegram_self_send_enabled,
             )
@@ -551,7 +551,7 @@ def create_app(
             snapshot = await asyncio.to_thread(_collect_startup_snapshot)
             await send_startup_notice(
                 settings.telegram_bot_token or "",
-                settings.telegram_allowed_user_ids,
+                settings.telegram_owner_user_ids,
                 build_startup_notice(snapshot),
             )
         except asyncio.CancelledError:
@@ -1449,7 +1449,7 @@ def create_app(
     @app.post("/v1/chat", response_model=ChatResponse)
     def chat(body: ChatRequest) -> ChatResponse:
         session_id = body.session_id or uuid4()
-        command_reply = command_router.execute(body.message, CHANNEL_CHAT, str(session_id))
+        command_reply = command_router.execute(body.message, CHANNEL_CHAT, str(session_id), is_owner=True)
         if command_reply is not None:
             return ChatResponse(session_id=session_id, channel="local", reply=command_reply)
         data_source: Literal["none", "yandex_mail", "yandex_disk"] = "none"

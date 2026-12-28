@@ -137,6 +137,7 @@ class StartupNoticeWiringTests(unittest.TestCase):
                 database_path=Path(tmp) / "aic.sqlite3",
                 telegram_bot_token=TOKEN,
                 telegram_allowed_user_ids=frozenset({42}),
+                telegram_owner_user_ids=frozenset({42}),
                 telegram_startup_notice_enabled=True,
                 telegram_voice_replies_enabled=False,
             )
