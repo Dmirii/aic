@@ -42,7 +42,8 @@ class StepKindCatalogTests(unittest.TestCase):
             "memory.task_write": {"key", "connector_id", "action"},
             "external.send_message": {"connector_id", "action", "chat_id", "template"},
         }
-        self.assertEqual(set(required), STEP_KINDS_WITH_PARAMS)
+        # connector.call is the generic kind for the planner; the owner's form lists only hand-picked kinds.
+        self.assertEqual(set(required) | {"connector.call"}, STEP_KINDS_WITH_PARAMS)
         for kind, names in required.items():
             with self.subTest(kind=kind):
                 fields = {field["name"] for field in self.catalog[kind]["fields"]}

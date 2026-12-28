@@ -39,11 +39,26 @@ _PLACEHOLDER_RE = re.compile(r"\{([a-z][a-z0-9_]{0,39})(?:\[([a-z][a-z0-9_]{0,39
 
 # Step kinds that use the registry, with the parameters each one accepts.
 STEP_KINDS_WITH_PARAMS = frozenset(
-    {"web.search", "source.read_connector", "external.send_message", "memory.task_write"}
+    {"web.search", "source.read_connector", "external.send_message", "memory.task_write", "connector.call"}
 )
 # A step that produces a result may name it; later steps read it as {name} or {name[field]}.
-OUTPUT_KINDS = frozenset({"web.search", "source.read_connector", "draft.write_internal"})
+OUTPUT_KINDS = frozenset({"web.search", "source.read_connector", "draft.write_internal", "connector.call"})
 _OUTPUT_NAME_RE = re.compile(r"[a-z][a-z0-9_]{1,39}")
+
+# Roles of connector actions. A connector declares its actions by name; the role follows from the name.
+SEARCH_ROLE = "search"
+READ_ROLE = "read"
+SEND_ROLE = "send"
+
+
+def action_role(action: str) -> str:
+    """Role of a connector action: send (to the owner), search, or read. Every other name is read-only."""
+
+    if action == "send":
+        return SEND_ROLE
+    if action == "search":
+        return SEARCH_ROLE
+    return READ_ROLE
 
 
 class ConnectorUnavailable(RuntimeError):
@@ -271,6 +286,16 @@ class ConnectorRegistry:
         return canonical
 
     def _check_step_params(self, action_kind: str, params: dict[str, Any] | None) -> dict[str, Any] | None:
+        if action_kind == "connector.call":
+            # One generic step: the connector's declared role decides what it does.
+            if not isinstance(params, dict):
+                raise ValueError("This action needs parameters.")
+            role = self.action_role_for(params.get("connector_id"), params.get("action"))
+            if role is None:
+                raise ValueError("Unknown connector or action.")
+            if role == SEND_ROLE:
+                return self._check_step_params("external.send_message", params)
+            return self._check_step_params("source.read_connector", params)
         if action_kind not in STEP_KINDS_WITH_PARAMS:
             if params:
                 raise ValueError("This action does not accept parameters.")
@@ -300,6 +325,7 @@ class ConnectorRegistry:
         canonical: dict[str, Any] = {"connector_id": connector_id, "action": action}
         if action == "search":
             canonical["query"] = _text_param(params, "query", MAX_QUERY_CHARS)
+            canonical["max_results"] = _int_param(params, "max_results", 1, MAX_WEB_RESULTS, 5)
         elif action == "read":
             canonical["path"] = _text_param(params, "path", MAX_PATH_CHARS)
         elif action == "rate":
@@ -323,6 +349,14 @@ class ConnectorRegistry:
         elif "path" in params:
             canonical["path"] = _text_param(params, "path", MAX_PATH_CHARS)
         return canonical
+
+    def action_role_for(self, connector_id: str | None, action: str | None) -> str | None:
+        """Role of a registered connector action, or None when the connector or action is unknown."""
+
+        connector = self._connectors.get(connector_id) if isinstance(connector_id, str) else None
+        if connector is None or not isinstance(action, str) or action not in connector.spec.actions:
+            return None
+        return action_role(action)
 
     def run(self, connector_id: str, action: str, params: dict[str, Any]) -> Any:
         connector = self._connectors.get(connector_id)

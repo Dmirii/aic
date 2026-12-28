@@ -48,6 +48,10 @@ ACTION_RULES: dict[str, ActionRule] = {
     "external.send_message": ActionRule(
         TaskLevel.CONFIRMED_ACTION, summary="Send to an allowlisted recipient through a channel connector"
     ),
+    "connector.call": ActionRule(
+        TaskLevel.CONFIRMED_ACTION,
+        summary="Any registered connector action by its declared role: read or search, or send to the owner",
+    ),
     "external.publish": ActionRule(
         TaskLevel.CONFIRMED_ACTION, summary="Publish content within approved scope"
     ),
@@ -68,6 +72,7 @@ EXECUTABLE_KINDS: frozenset[str] = frozenset(
         "web.search",
         "source.read_connector",
         "external.send_message",
+        "connector.call",
     }
 )
 

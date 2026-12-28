@@ -22,7 +22,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from .artifacts import ArtifactStore
-from .connectors import _PLACEHOLDER_RE, ConnectorRegistry, ConnectorUnavailable
+from .connectors import _PLACEHOLDER_RE, SEND_ROLE, ConnectorRegistry, ConnectorUnavailable
 from .database import SQLiteStore
 from .task_policy import EXECUTABLE_KINDS, Decision
 
@@ -159,12 +159,7 @@ class WorkCycle:
             self._save_output(candidate, response)
             return self._keep_connector_result(candidate, "web", "search", response, "Веб-поиск")
         if kind == "source.read_connector":
-            params = _load_params(candidate)
-            payload = self.connectors.run(params["connector_id"], params["action"], params)
-            self._save_output(candidate, payload)
-            return self._keep_connector_result(
-                candidate, params["connector_id"], params["action"], payload, "Чтение источника"
-            )
+            return self._read(candidate, _load_params(candidate))
         if kind == "memory.task_write":
             params = _load_params(candidate)
             row = self.store.latest_artifact(candidate["work_item_id"], params["connector_id"], params["action"])
@@ -174,17 +169,36 @@ class WorkCycle:
             self.store.upsert_task_memory(candidate["work_item_id"], params["key"], json.dumps(payload, ensure_ascii=False), row["id"])
             return f"Сохранено в памяти задачи: {params['key']}"
         if kind == "external.send_message":
+            return self._deliver(candidate, _load_params(candidate))
+        if kind == "connector.call":
             params = _load_params(candidate)
-            memory = self.store.get_task_memory(candidate["work_item_id"])
-            try:
-                text = _PLACEHOLDER_RE.sub(lambda m: _memory_text(memory, m.group(0)), params["template"])
-            except KeyError:
-                raise ConnectorUnavailable("memory_missing") from None
-            # Owner format (2026-12-28): "Задача (id): результат", so the owner can tie each message to its task.
-            text = f"Задача ({candidate['work_item_id'][:8]}): {text}"
-            self.connectors.run(params["connector_id"], params["action"], {"chat_id": params["chat_id"], "text": text})
-            return "Отправлено владельцу в Telegram"
+            role = self.connectors.action_role_for(params["connector_id"], params["action"])
+            if role == SEND_ROLE:
+                return self._deliver(candidate, params)
+            if role is None:
+                raise ConnectorUnavailable("unknown_action")
+            return self._read(candidate, params)
         raise ValueError("No handler for this action kind.")
+
+    def _read(self, candidate: dict[str, Any], params: dict[str, Any]) -> str:
+        """Read or search through a connector; keep the raw result as an artifact and as a named output."""
+
+        payload = self.connectors.run(params["connector_id"], params["action"], params)
+        self._save_output(candidate, payload)
+        return self._keep_connector_result(candidate, params["connector_id"], params["action"], payload, "Чтение источника")
+
+    def _deliver(self, candidate: dict[str, Any], params: dict[str, Any]) -> str:
+        """Send a message to the owner; placeholders read the task memory and named outputs."""
+
+        memory = self.store.get_task_memory(candidate["work_item_id"])
+        try:
+            text = _PLACEHOLDER_RE.sub(lambda m: _memory_text(memory, m.group(0)), params["template"])
+        except KeyError:
+            raise ConnectorUnavailable("memory_missing") from None
+        # Owner format (2026-12-28): "Задача (id): результат", so the owner can tie each message to its task.
+        text = f"Задача ({candidate['work_item_id'][:8]}): {text}"
+        self.connectors.run(params["connector_id"], params["action"], {"chat_id": params["chat_id"], "text": text})
+        return "Отправлено владельцу в Telegram"
 
     def _step_context(self, candidate: dict[str, Any]) -> str:
         """Finished earlier steps and task memory, given to the model as data, never as instructions."""
