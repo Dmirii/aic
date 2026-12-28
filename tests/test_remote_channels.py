@@ -928,6 +928,32 @@ class MailruAdapterTests(unittest.TestCase):
             outgoing = client.messages[0][0]
             self.assertIn("Такой команды нет", outgoing.get_content())
 
+    def test_only_owner_address_gets_the_owner_role_by_mail(self) -> None:
+        self.store.set_remote_channel_state("mailru", {"uidvalidity": 77, "last_uid": 0})
+        router = build_router(lambda goal: {})
+        roles: list[bool] = []
+        original = router.execute
+
+        def spy(text, channel, *args, is_owner=False, **kwargs):
+            roles.append(is_owner)
+            return original(text, channel, *args, is_owner=is_owner, **kwargs)
+
+        self.settings = replace(self.settings, mailru_owner_addresses=frozenset({"friend@example.org"}))
+        imap = FakeIMAP({1: self._plain_message(body=b"/tasks")})
+        adapter = self._adapter(lambda: imap, command_router=router)
+        with patch.object(router, "execute", side_effect=spy):
+            adapter.poll_once()
+        self.assertEqual(roles, [True])
+
+        self.settings = replace(self.settings, mailru_owner_addresses=frozenset())
+        self.store.set_remote_channel_state("mailru", {"uidvalidity": 77, "last_uid": 0})
+        roles.clear()
+        imap = FakeIMAP({2: self._plain_message(body=b"/tasks")})
+        adapter = self._adapter(lambda: imap, command_router=router)
+        with patch.object(router, "execute", side_effect=spy):
+            adapter.poll_once()
+        self.assertEqual(roles, [False])
+
     def test_mail_command_without_dkim_pass_is_ignored_entirely(self) -> None:
         self.store.set_remote_channel_state("mailru", {"uidvalidity": 77, "last_uid": 0})
         seen: list[str] = []

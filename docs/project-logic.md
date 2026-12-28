@@ -133,3 +133,4 @@
 ## Обновление 2026-12-28 (этап 2.1, PR #91)
 - Владелец задаётся `AIC_TELEGRAM_OWNER_USER_IDS`; разрешённые — `AIC_TELEGRAM_ALLOWED_USER_IDS`. Команды управления (`/approve`, `/reject`, `/pause`, `/resume`, `/stop`, `/tasks`, `/project`, `/progress`) — только владельцу.
 - Почтовые команды выключены по умолчанию (`AIC_MAILRU_COMMANDS_ENABLED=false`). Включённые — только при DKIM pass от доверенного сервера; иначе письмо игнорируется полностью.
+- Почта владельца: `AIC_MAILRU_OWNER_ADDRESSES` (только адреса из `AIC_MAILRU_ALLOWED_SENDERS`). Команды владельца из почты работают только с этого адреса и при DKIM pass.

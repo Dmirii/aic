@@ -129,6 +129,7 @@ class Settings:
     mailru_app_password: str | None = field(default=None, repr=False)
     mailru_allowed_senders: frozenset[str] = field(default_factory=frozenset, repr=False)
     mailru_allowed_recipients: frozenset[str] = field(default_factory=frozenset, repr=False)
+    mailru_owner_addresses: frozenset[str] = field(default_factory=frozenset, repr=False)
     yandex_mail_enabled: bool = False
     yandex_mail_address: str | None = field(default=None, repr=False)
     yandex_mail_app_password: str | None = field(default=None, repr=False)
@@ -224,6 +225,9 @@ class Settings:
         ):
             raise ValueError("AIC_MAILRU_APP_PASSWORD contains unsupported characters")
         mailru_allowed_senders = _mailbox_addresses("AIC_MAILRU_ALLOWED_SENDERS")
+        mailru_owner_addresses = _mailbox_addresses("AIC_MAILRU_OWNER_ADDRESSES")
+        if not mailru_owner_addresses <= mailru_allowed_senders:
+            raise ValueError("AIC_MAILRU_OWNER_ADDRESSES must be a subset of AIC_MAILRU_ALLOWED_SENDERS")
         mailru_allowed_recipients = _mailbox_addresses("AIC_MAILRU_ALLOWED_RECIPIENTS")
         mail_fields_present = any((mailru_address, mailru_app_password, mailru_allowed_senders, mailru_allowed_recipients))
         if mail_fields_present and not all(
@@ -315,6 +319,7 @@ class Settings:
             mailru_address=mailru_address,
             mailru_app_password=mailru_app_password,
             mailru_allowed_senders=mailru_allowed_senders,
+            mailru_owner_addresses=mailru_owner_addresses,
             mailru_allowed_recipients=mailru_allowed_recipients,
             yandex_mail_enabled=yandex_mail_enabled,
             yandex_mail_address=yandex_mail_address,

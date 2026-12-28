@@ -78,6 +78,7 @@ class MailruMailboxAdapter:
         self._address = normalize_mailbox_address(settings.mailru_address or "")
         self._password = settings.mailru_app_password or ""
         self._allowed_senders = frozenset(normalize_mailbox_address(item) for item in settings.mailru_allowed_senders)
+        self._owner_addresses = frozenset(normalize_mailbox_address(item) for item in settings.mailru_owner_addresses)
         self._allowed_recipients = frozenset(
             normalize_mailbox_address(item) for item in settings.mailru_allowed_recipients
         )
@@ -311,7 +312,13 @@ class MailruMailboxAdapter:
         if event is None or event["status"] in {"sent", "closed"}:
             return
         first_line = next((line.strip() for line in text_body.splitlines() if line.strip()), "")
-        command_reply = self._router.execute(first_line, CHANNEL_MAIL) if event["status"] == "processing" else None
+        # Owner decision 2026-12-28: only mail from an owner address gets the owner role (approve, pause, stop...).
+        is_owner = sender in self._owner_addresses
+        command_reply = (
+            self._router.execute(first_line, CHANNEL_MAIL, is_owner=is_owner)
+            if event["status"] == "processing"
+            else None
+        )
         if command_reply is None and event["status"] == "processing" and parse_command(first_line) is not None:
             # Same rule as Telegram: an unknown or channel-unavailable command is refused, never sent to the model.
             command_reply = "Команды и вложения не поддерживаются. Отправьте обычное текстовое сообщение."
