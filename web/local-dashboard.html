@@ -675,10 +675,28 @@ Promise.all([loadStatus(),loadTasks(),loadModelSettings(),loadProfile(),loadMemo
     try { localStorage.setItem(sectionStorageKey, JSON.stringify([...collapsedSections])); } catch (_) {}
   };
   const compactStatus = (body) => {
+    // Text of the visible part only: hidden panels and closed <details> bodies are skipped,
+    // block elements get a separator so words from neighbouring blocks do not run together.
+    const visibleStatusText = (root) => {
+      const parts = [];
+      const blockTags = /^(DIV|P|H1|H2|H3|H4|LI|UL|SECTION|ARTICLE|SUMMARY|LABEL|BUTTON|DETAILS|SPAN|STRONG)$/;
+      const walk = (node) => {
+        if (!node.childNodes) { if (!node.hidden) parts.push(String(node.textContent || '')); return; }
+        if (node.nodeType === 3) { parts.push(node.textContent); return; }
+        if (node.nodeType !== 1 || node.hidden || node.tagName === 'SCRIPT' || node.tagName === 'STYLE') return;
+        const block = blockTags.test(node.tagName);
+        if (block) parts.push(' · ');
+        const children = node.tagName === 'DETAILS' && !node.open ? Array.from(node.children).filter((c) => c.tagName === 'SUMMARY') : Array.from(node.childNodes);
+        children.forEach(walk);
+        if (block) parts.push(' · ');
+      };
+      walk(root);
+      return parts.join('').replace(/\s+/g, ' ').replace(/(\s*·\s*)+/g, ' · ').replace(/^\s*·\s*|\s*·\s*$/g, '').trim();
+    };
     if (typeof body.querySelectorAll !== 'function') return '';
     const liveNodes = Array.from(body.querySelectorAll('[data-section-status], [aria-live="polite"]'));
     const nodes = liveNodes.length ? liveNodes : Array.from(body.querySelectorAll('.status-card')).slice(0, 2);
-    return nodes.map((node) => String(node.textContent || '').trim().replace(/\s+/g, ' ')).filter(Boolean).join(' · ').slice(0, 180);
+    return nodes.map((node) => visibleStatusText(node)).filter(Boolean).join(' · ').slice(0, 180);
   };
   const collapsedStatusText = (body) => {
     const summary = compactStatus(body);
