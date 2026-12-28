@@ -276,3 +276,6 @@ MCP — протокол для связи host/client с MCP-серверами
 - [Яндекс Диск: настройка WebDAV](https://yandex.ru/support/disk/webdav)
 - [Yandex Disk WebDAV: English help and 360 plan requirement](https://yandex.com/support/disk/webdav)
 - [Яндекс Почта: IMAP and app-password settings](https://yandex.com/support/yandex-360/customers/mail/en/mail-clients/others)
+
+## Логика проекта и глобальные команды (2026-12-26)
+Полное описание логики, каналов, жизненного цикла задач, дашборда и открытых решений — в [`docs/project-logic.md`](docs/project-logic.md). Команды глобальные: один реестр в `app/commands.py`, каналы только передают текст и доставляют ответ. Таблица команд по каналам — в `docs/project-logic.md`, раздел 3.
