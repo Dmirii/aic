@@ -6,7 +6,7 @@ const html = fs.readFileSync('web/local-dashboard.html', 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
 const workspaceScript = scripts.find((script) => script.includes('sectionStorageKey'));
 assert(workspaceScript, 'Mail.ru workspace and section controls must be present');
-assert(html.includes('<section id="mailru-panel"'), 'Mail.ru must have a functional workspace');
+assert(html.includes('<div id="mailru-panel" class="connector-subpanel"'), 'Mail.ru must have a functional workspace');
 assert(html.includes("fetch('/v1/mailru/search'"), 'Mail.ru workspace must call the owner API');
 
 const collapseStart = workspaceScript.indexOf('const compactStatus =');

@@ -597,7 +597,7 @@ class CoreTests(unittest.TestCase):
         page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
         markers = (
             '<section id="connectors-panel" hidden data-connector-panel="connectors">',
-            '<section id="yandex-panel" data-connector-panel="yandex" hidden>',
+            '<div id="yandex-panel" class="connector-subpanel">',
             'data-connector-block="yandex-mail" data-panel-ref="yandex" hidden',
             'data-connector-block="yandex-disk" data-panel-ref="yandex" hidden',
             'id="telegram-voice-status" data-connector-block="telegram" hidden',
