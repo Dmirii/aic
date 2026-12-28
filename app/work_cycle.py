@@ -82,7 +82,7 @@ class WorkCycle:
                 decision = self.store.authorize_step(
                     candidate["work_item_id"], step_id, self_send_enabled=self.connectors.self_send_enabled
                 ) or {}
-                self._journal("work_step_held", f"{kind}: {decision.get('decision', 'unknown')}")
+                self._journal("work_step_held", f"{kind}: {decision.get('decision', 'unknown')}", candidate["work_item_id"])
                 held += 1
                 continue
 
@@ -92,7 +92,7 @@ class WorkCycle:
                     candidate["work_item_id"], step_id, self_send_enabled=self.connectors.self_send_enabled
                 ) or {}
                 if decision.get("decision") != Decision.ALLOW.value:
-                    self._journal("work_step_held", f"{kind}: {decision.get('decision', 'unknown')}")
+                    self._journal("work_step_held", f"{kind}: {decision.get('decision', 'unknown')}", candidate["work_item_id"])
                     held += 1
                     continue
 
@@ -107,13 +107,13 @@ class WorkCycle:
             except ConnectorUnavailable as exc:
                 # Only a fixed code reaches the journal, never provider text.
                 self.store.fail_step(step_id, exc.code)
-                self._journal("work_step_failed", f"{kind}: {exc.code}")
+                self._journal("work_step_failed", f"{kind}: {exc.code}", candidate["work_item_id"])
                 held += 1
                 continue
             except Exception:  # noqa: BLE001 - keep the cycle alive; the detail stays out of the journal
                 logger.warning("Work step %s failed during execution.", step_id)
                 self.store.fail_step(step_id, "execution_failed")
-                self._journal("work_step_failed", f"{kind}: execution failed")
+                self._journal("work_step_failed", f"{kind}: execution failed", candidate["work_item_id"])
                 held += 1
                 continue
 
@@ -121,7 +121,7 @@ class WorkCycle:
             self.store.record_step_result(step_id, output)
             self.store.complete_step(step_id, candidate["step_title"])
             self.store.complete_item_if_done(candidate["work_item_id"])
-            self._journal("work_step_done", f"{kind}: {candidate['step_title']}; {duration_ms} мс")
+            self._journal("work_step_done", f"{kind}: {candidate['step_title']}; {duration_ms} мс", candidate["work_item_id"])
             executed.append({"step_id": step_id, "action_kind": kind})
 
         return {"status": "ran", "executed": len(executed), "held": held, "steps": executed}
@@ -220,8 +220,10 @@ class WorkCycle:
         self.store.record_step_outcome(candidate["step_id"], status="ok", summary=summary, artifact_id=artifact_id)
         return summary
 
-    def _journal(self, event_type: str, summary: str) -> None:
-        self.store.add_journal_entry(event_type, summary)
+    def _journal(self, event_type: str, summary: str, work_item_id: str | None = None) -> None:
+        # Task id is written as its first 8 characters, the same short form the owner uses in commands.
+        prefix = f"Задача {work_item_id[:8]}: " if work_item_id else ""
+        self.store.add_journal_entry(event_type, prefix + summary)
 
 
 def _memory_text(memory: dict[str, dict[str, Any]], placeholder: str) -> str:
