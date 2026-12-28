@@ -700,7 +700,7 @@ def create_app(
     def local_ui() -> HTMLResponse:
         if not local_ui_path.is_file():
             raise HTTPException(status_code=404, detail="Local dashboard is not installed.")
-        return HTMLResponse(local_ui_path.read_text(encoding="utf-8"))
+        return HTMLResponse(local_ui_path.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
 
     @app.get("/assets/aic-terminal-avatar.png")
     def local_terminal_avatar() -> FileResponse:
