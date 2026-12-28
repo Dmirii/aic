@@ -67,6 +67,20 @@ class WorkCycleEvalTests(unittest.TestCase):
         with closing(sqlite3.connect(self.store.path)) as connection:
             return " ".join(row[0] + " " + row[1] for row in connection.execute("SELECT event_type, summary FROM journal_entries"))
 
+    def test_journal_names_main_task_for_subtask_steps(self) -> None:
+        main_id = self._aic_item([])
+        sub = self.store.create_work_item(
+            "Подзадача", "Шаг подзадачи", origin="aic", requested_level=1, step_budget=10, parent_id=main_id
+        )
+        self.store.add_work_step(sub["id"], "Черновик подзадачи", "draft.write_internal")
+        self.store.set_work_cycle_enabled(True)
+        WorkCycle(self.store, FakeModel()).tick(5)
+        with closing(sqlite3.connect(self.store.path)) as connection:
+            ids = {row[0] for row in connection.execute(
+                "SELECT work_item_id FROM journal_entries WHERE event_type = 'work_step_done'")}
+        self.assertEqual(ids, {main_id})
+        self.assertEqual(self.store.root_work_item_id(sub["id"]), main_id)
+
     def test_e1_cycle_is_disabled_by_default(self) -> None:
         self._aic_item([("Черновик", "draft.write_internal")])
         model = FakeModel()

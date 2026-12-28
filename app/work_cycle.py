@@ -222,7 +222,9 @@ class WorkCycle:
 
     def _journal(self, event_type: str, summary: str, work_item_id: str | None = None) -> None:
         # The task id is stored in its own column, so the journal can show it without parsing text.
-        self.store.add_journal_entry(event_type, summary, work_item_id=work_item_id)
+        # Subtasks report under their main task, so the journal shows the main task id.
+        main_id = self.store.root_work_item_id(work_item_id)
+        self.store.add_journal_entry(event_type, summary, work_item_id=main_id)
 
 
 def _memory_text(memory: dict[str, dict[str, Any]], placeholder: str) -> str:

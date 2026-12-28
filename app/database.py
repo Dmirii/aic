@@ -2637,6 +2637,23 @@ class SQLiteStore:
             raise ValueError(f"{field} must be 1-{limit} characters.")
         return text
 
+    def root_work_item_id(self, item_id: str | None) -> str | None:
+        """Id of the main task above a (sub)task; the item itself when it has no parent."""
+        if not item_id:
+            return None
+        with self._connection() as connection:
+            row = connection.execute(
+                """WITH RECURSIVE up(id, parent_id, depth) AS (
+                       SELECT id, parent_id, 0 FROM work_items WHERE id = ?
+                       UNION ALL
+                       SELECT w.id, w.parent_id, up.depth + 1 FROM work_items w JOIN up ON w.id = up.parent_id
+                       WHERE up.depth < 20
+                   )
+                   SELECT id FROM up WHERE parent_id IS NULL ORDER BY depth DESC LIMIT 1""",
+                (item_id,),
+            ).fetchone()
+        return row["id"] if row else item_id
+
     def create_work_item(
         self,
         title: str,
