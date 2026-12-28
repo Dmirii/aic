@@ -148,7 +148,7 @@ class DashboardDomTests(unittest.TestCase):
         ]
         self.assertIn('<div id="yandex-panel" class="connector-subpanel"', connectors_fragment)
         self.assertIn('<div id="mailru-panel" class="connector-subpanel"', connectors_fragment)
-        self.assertIn("document.querySelectorAll('main section')", page)
+        self.assertIn("document.querySelectorAll('main section, #details-panel')", page)
         self.assertIn('sections.forEach((section, index)', page)
         result = subprocess.run(
             ["node", "tests/dashboard_mailru_workspace_harness.js"],

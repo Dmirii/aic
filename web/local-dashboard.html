@@ -724,7 +724,7 @@ Promise.all([loadStatus(),loadTasks(),loadModelSettings(),loadProfile(),loadMemo
     if (persist) saveCollapsedSections();
   };
 
-  const sections = Array.from(document.querySelectorAll('main section'));
+  const sections = Array.from(document.querySelectorAll('main section, #details-panel'));
   sections.forEach((section, index) => {
     if (!section.id) section.id = `section-${index + 1}`;
     // Every section keeps its explanation behind a '?' placed right after its title.
