@@ -120,7 +120,7 @@ class DailyRateTests(unittest.TestCase):
         for _ in range(3):
             self.cycle.tick(1)
         self.assertEqual(self.fetches, 1)
-        self.assertEqual(self.sent, [(OWNER_CHAT, "Курс USD/RUB: 82.7624 ₽ на 21.12.2026")])
+        self.assertEqual(self.sent, [(OWNER_CHAT, f"Задача ({self.item_id[:8]}): Курс USD/RUB: 82.7624 ₽ на 21.12.2026")])
         memory = self.store.get_task_memory(self.item_id)
         self.assertEqual(memory["usd_rub"]["value"]["rate_rub"], 82.7624)
         self.assertEqual([step["status"] for step in self._status()["steps"]], ["done"] * 3)

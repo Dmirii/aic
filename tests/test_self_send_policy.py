@@ -110,7 +110,11 @@ class SelfSendEndToEndTests(unittest.TestCase):
         return sent
 
     def test_enabled_setting_sends_to_owner_at_draft_scope(self) -> None:
-        self.assertEqual(self._run(True), [(111, "Готово")])
+        sent = self._run(True)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][0], 111)
+        # Owner format (2026-12-28): "Задача (id): результат" with the 8-character task id.
+        self.assertRegex(sent[0][1], r"^Задача \([0-9a-f]{8}\): Готово$")
 
     def test_disabled_setting_requires_confirmation_first(self) -> None:
         self.assertEqual(self._run(False), [])
