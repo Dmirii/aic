@@ -601,7 +601,9 @@ function renderJournal(){
   for(const item of shown){
     const row=document.createElement('div');row.className='entry';
     const summary=String(item.summary||'');
-    row.textContent=`${shortJournalDate(item.created_at)} · ${interfaceLabel('journalEvent',item.event_type)} · ${journalMode==='brief'?summary.slice(0,90):summary}`;
+    const mainTask=item.work_item_id?(workCache.find((row)=>row.id===item.work_item_id)||{id:item.work_item_id,title:item.work_item_title||''}):null;
+    const taskPart=mainTask?`Задача ${workTaskLabel(mainTask,workTaskNumber(mainTask))} · `:'';
+    row.textContent=`${shortJournalDate(item.created_at)} · ${interfaceLabel('journalEvent',item.event_type)} · ${taskPart}${journalMode==='brief'?summary.slice(0,90):summary}`;
     if(journalMode==='full'&&item.source_ref){const ref=document.createElement('div');ref.className='small';ref.textContent=`Источник: ${item.source_ref}`;row.appendChild(ref);}
     box.appendChild(row);
   }
@@ -1009,6 +1011,9 @@ function workRecentLines(item){
   if(item.updated_at)lines.push(`последнее изменение: ${item.updated_at}`);
   return lines.slice(-5);
 }
+// One label for every visible task: short id, then the list number, then the title.
+function workTaskNumber(item){const index=workCache.findIndex((row)=>row.id===item.id);return index>=0?index+1:0;}
+function workTaskLabel(item,no){const id=String(item.id||'').slice(0,8);const number=no?`${no}. `:'';return `${id} · ${number}${item.title||'Без названия'}`;}
 function renderWorkItem(item,taskNo){
   taskNo=taskNo||1;
   const node=workEl('article','work-node');
@@ -1021,7 +1026,7 @@ function renderWorkItem(item,taskNo){
   const actionNow=workActionFor(item);
   const actionIcon=workEl('span','work-action-icon'+(actionNow?' on':''),actionNow?actionNow.glyph:'');
   actionIcon.title=actionNow?`Нужно от вас: ${actionNow.label}`:'От вас ничего не нужно';actionIcon.setAttribute('aria-label',actionIcon.title);row.appendChild(actionIcon);
-  row.appendChild(workEl('strong',null,`${taskNo}. ${item.title}`));
+  row.appendChild(workEl('strong',null,workTaskLabel(item,taskNo)));
   row.appendChild(workEl('span','small',workStatusLabels[item.status]||item.status));
   row.appendChild(workEl('span','small',`${(item.steps||[]).length} подзадач · ${workOriginLabels[item.origin]||item.origin}`));
   node.appendChild(row);
@@ -1099,7 +1104,7 @@ function renderWorkItem(item,taskNo){
     const danger=workEl('div','work-danger');
     danger.appendChild(workEl('span','small','Удаление задачи нельзя отменить.'));
     const del=workEl('button',null,'Удалить навсегда');del.type='button';
-    del.addEventListener('click',()=>{if(!confirm(`Удалить задачу «${item.title}» вместе с подзадачами и результатами? Это нельзя отменить.`))return;runWorkAction(()=>workRequest(`/v1/work-items/${item.id}`,workJsonOptions('DELETE')),()=>'Задача удалена.');});
+    del.addEventListener('click',()=>{if(!confirm(`Удалить задачу «${workTaskLabel(item,workTaskNumber(item))}» вместе с подзадачами и результатами? Это нельзя отменить.`))return;runWorkAction(()=>workRequest(`/v1/work-items/${item.id}`,workJsonOptions('DELETE')),()=>'Задача удалена.');});
     danger.appendChild(del);children.appendChild(danger);
   }
   node.appendChild(children);
@@ -1131,7 +1136,7 @@ function renderWorkCurrent(fulls){
     :'Сейчас ничего не ждёт вашего решения.';
   for(const item of queue){
     const card=workEl('div','work-card s-'+item.status);
-    card.appendChild(workEl('strong',null,item.title));
+    card.appendChild(workEl('strong',null,workTaskLabel(item,workTaskNumber(item))));
     const plan=(item.steps||[]).map((step)=>step.title).slice(0,3).join(' → ');
     card.appendChild(workEl('span','small',`План: ${plan||'пока без подзадач'}`));
     const approvals=item.pending_approvals||[];
@@ -1161,13 +1166,14 @@ async function loadWorkItems(){
     const fulls=[];
     for(const item of items){fulls.push(await workRequest(`/v1/work-items/${item.id}`));}
     workCache=fulls;
+    renderJournal();
     const waitingCount=fulls.filter((item)=>item.status==='awaiting_approval').length;const heroDecisions=$('hero-decisions');if(heroDecisions)heroDecisions.textContent=String(waitingCount);
     const tasksNav=document.querySelector('a.nav-tasks');
     if(tasksNav)tasksNav.textContent=waitingCount?`01 / ЗАДАЧИ · ждут решения: ${waitingCount}`:'01 / ЗАДАЧИ';
     if(tasksNav)tasksNav.classList.toggle('needs-attention',waitingCount>0);
       const running=fulls.filter((item)=>item.status==='active');
     const runCount=$('work-running-count');
-    if(runCount)runCount.textContent=`Выполняется: ${running.length}`+(running.length?` — ${running.slice(0,2).map((item)=>item.title).join(', ')}`:'')+` · ждут решения: ${waitingCount}`;
+    if(runCount)runCount.textContent=`Выполняется: ${running.length}`+(running.length?` — ${running.slice(0,2).map((item)=>workTaskLabel(item,workTaskNumber(item))).join(', ')}`:'')+` · ждут решения: ${waitingCount}`;
     renderWorkList();
   }catch(error){setWorkStatus(`Не удалось загрузить задачи: ${error.message}`);}
 }

@@ -67,6 +67,23 @@ class WorkCycleEvalTests(unittest.TestCase):
         with closing(sqlite3.connect(self.store.path)) as connection:
             return " ".join(row[0] + " " + row[1] for row in connection.execute("SELECT event_type, summary FROM journal_entries"))
 
+    def test_journal_names_main_task_for_subtask_steps(self) -> None:
+        main_id = self._aic_item([])
+        sub = self.store.create_work_item(
+            "Подзадача", "Шаг подзадачи", origin="aic", requested_level=1, step_budget=10, parent_id=main_id
+        )
+        self.store.add_work_step(sub["id"], "Черновик подзадачи", "draft.write_internal")
+        self.store.set_work_cycle_enabled(True)
+        WorkCycle(self.store, FakeModel()).tick(5)
+        with closing(sqlite3.connect(self.store.path)) as connection:
+            ids = {row[0] for row in connection.execute(
+                "SELECT work_item_id FROM journal_entries WHERE event_type = 'work_step_done'")}
+        self.assertEqual(ids, {main_id})
+        self.assertEqual(self.store.root_work_item_id(sub["id"]), main_id)
+        done = [row for row in self.store.list_journal(50) if row["event_type"] == "work_step_done"]
+        self.assertTrue(done)
+        self.assertTrue(all(row["work_item_title"] == "Поддержка знаний" for row in done))
+
     def test_e1_cycle_is_disabled_by_default(self) -> None:
         self._aic_item([("Черновик", "draft.write_internal")])
         model = FakeModel()
@@ -92,7 +109,10 @@ class WorkCycleEvalTests(unittest.TestCase):
         self.assertIn("ЧЕРНОВИК-СЕКРЕТНЫЙ-ТЕКСТ", steps[0]["result_text"])
         self.assertIn("work_step_done", self._journal_text())
         self.assertRegex(self._journal_text(), r"work_step_done[^\n]* \d+ мс")
-        self.assertIn(f"Задача {item_id[:8]}: ", self._journal_text())
+        with closing(sqlite3.connect(self.store.path)) as connection:
+            ids = [row[0] for row in connection.execute("SELECT work_item_id FROM journal_entries WHERE event_type = 'work_step_done'")]
+        self.assertTrue(ids)
+        self.assertTrue(all(value == item_id for value in ids))
         self.assertNotIn("ЧЕРНОВИК-СЕКРЕТНЫЙ-ТЕКСТ", self._journal_text())
 
     def test_e3_budget_stops_execution_and_pauses_item(self) -> None:

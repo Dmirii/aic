@@ -619,6 +619,16 @@ class SQLiteStore:
                 )
 
     @staticmethod
+    def _migrate_journal_task_id(connection: sqlite3.Connection) -> None:
+        """Additive migration: journal rows can name the work item (task) they belong to."""
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(journal_entries)").fetchall()}
+        if not columns:
+            return
+        if "work_item_id" not in columns:
+            with connection:
+                connection.execute("ALTER TABLE journal_entries ADD COLUMN work_item_id TEXT")
+
+    @staticmethod
     def _migrate_channel_constraints(connection: sqlite3.Connection) -> None:
         """Add the Mail.ru conversation channel without dropping old chat history."""
         row = connection.execute(
@@ -746,6 +756,7 @@ class SQLiteStore:
             self._migrate_channel_constraints(connection)
             self._migrate_work_steps(connection)
             self._migrate_work_items(connection)
+            self._migrate_journal_task_id(connection)
             self._ensure_message_fts(connection, rebuild=current_version < _SCHEMA_VERSION)
             with connection:
                 connection.execute(
@@ -2342,17 +2353,24 @@ class SQLiteStore:
 
     # Daily journal --------------------------------------------------------
 
-    def add_journal_entry(self, event_type: str, summary: str, source_ref: str | None = None) -> dict[str, Any]:
+    def add_journal_entry(
+        self,
+        event_type: str,
+        summary: str,
+        source_ref: str | None = None,
+        work_item_id: str | None = None,
+    ) -> dict[str, Any]:
         safe_event, _ = _redact_export_value(event_type[:50])
         safe_summary, _ = _redact_export_value(summary[:2000])
         safe_ref, _ = _portable_source_ref(source_ref)
+        safe_item = work_item_id[:64] if work_item_id else None
         timestamp = _now()
         with self._connection() as connection:
             with connection:
                 cursor = connection.execute(
-                    """INSERT INTO journal_entries (event_type, summary, source_ref, created_at)
-                       VALUES (?, ?, ?, ?)""",
-                    (safe_event, safe_summary, safe_ref, timestamp),
+                    """INSERT INTO journal_entries (event_type, summary, source_ref, created_at, work_item_id)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (safe_event, safe_summary, safe_ref, timestamp, safe_item),
                 )
                 entry_id = int(cursor.lastrowid)
         return self.get_journal_entry(entry_id)  # type: ignore[return-value]
@@ -2367,8 +2385,12 @@ class SQLiteStore:
             return []
         limit = min(limit, 200)
         with self._connection() as connection:
+            # The main task's title is read from the task table; the journal itself keeps only the id.
             rows = connection.execute(
-                "SELECT * FROM journal_entries ORDER BY created_at DESC, id DESC LIMIT ?", (limit,)
+                """SELECT j.*, w.title AS work_item_title
+                   FROM journal_entries j LEFT JOIN work_items w ON w.id = j.work_item_id
+                   ORDER BY j.created_at DESC, j.id DESC LIMIT ?""",
+                (limit,),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -2618,6 +2640,23 @@ class SQLiteStore:
         if not text or len(text) > limit:
             raise ValueError(f"{field} must be 1-{limit} characters.")
         return text
+
+    def root_work_item_id(self, item_id: str | None) -> str | None:
+        """Id of the main task above a (sub)task; the item itself when it has no parent."""
+        if not item_id:
+            return None
+        with self._connection() as connection:
+            row = connection.execute(
+                """WITH RECURSIVE up(id, parent_id, depth) AS (
+                       SELECT id, parent_id, 0 FROM work_items WHERE id = ?
+                       UNION ALL
+                       SELECT w.id, w.parent_id, up.depth + 1 FROM work_items w JOIN up ON w.id = up.parent_id
+                       WHERE up.depth < 20
+                   )
+                   SELECT id FROM up WHERE parent_id IS NULL ORDER BY depth DESC LIMIT 1""",
+                (item_id,),
+            ).fetchone()
+        return row["id"] if row else item_id
 
     def create_work_item(
         self,
