@@ -106,20 +106,26 @@ class JokeTemplateEndToEndTests(unittest.TestCase):
         self.cycle.tick(5)
         self.assertEqual(self.sent, [])
 
-        # Saturday 09:00: search, draft, send.
+        # Saturday 09:00: search and draft run; the send waits for its own one-time approval.
         self._at(26, 9, 0)
         self.cycle.tick(5)
         self.assertEqual(self.search_queries, ["свежие смешные анекдоты"])
+        self.assertEqual(self.sent, [])
+        send_approval = next(
+            a for a in self.store.get_work_item(item_id)["pending_approvals"] if a["kind"] == "action"
+        )
+        self.store.decide_owner_approval(send_approval["id"], True)
+        self.cycle.tick(5)
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(self.sent[0][0], OWNER_CHAT)
         self.assertIn(JOKE, self.sent[0][1])
         self.assertTrue(self.sent[0][1].startswith(f"Задача ({item_id[:8]}): "))
 
         memory = self.store.get_task_memory(item_id)
-        self.assertIn("jokes_search", memory)
-        self.assertEqual(memory["joke"]["value"], {"text": JOKE})
+        self.assertIn("found", memory)
+        self.assertEqual(memory["prepared"]["value"], {"text": JOKE})
         # The draft step read the search result as data (memory block in its prompt).
-        self.assertTrue(any("память «jokes_search»" in prompt and JOKE in prompt for prompt in self.model.prompts))
+        self.assertTrue(any("память «found»" in prompt and JOKE in prompt for prompt in self.model.prompts))
 
 
 if __name__ == "__main__":

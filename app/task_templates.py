@@ -21,7 +21,8 @@ DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates" / "tas
 
 _ID_RE = re.compile(r"[a-z][a-z0-9_]{2,47}")
 _TIME_RE = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
-_TOP_KEYS = frozenset({"id", "title", "keywords", "schedule_default_time", "steps"})
+_TOP_KEYS = frozenset({"id", "title", "keywords", "schedule_default_time", "default_topic", "steps"})
+# A step may use {goal_topic}; the planner fills it from the model's topic or from default_topic.
 _MAX_STEPS = 10
 
 
@@ -39,6 +40,7 @@ class TaskTemplate:
     keywords: tuple[str, ...]
     schedule_default_time: str | None
     steps: tuple[TemplateStep, ...]
+    default_topic: str | None = None
 
 
 def _parse_template(data: Any, source: str) -> TaskTemplate:
@@ -63,6 +65,9 @@ def _parse_template(data: Any, source: str) -> TaskTemplate:
     default_time = data.get("schedule_default_time")
     if default_time is not None and (not isinstance(default_time, str) or not _TIME_RE.fullmatch(default_time)):
         raise ValueError(f"{source}: schedule_default_time must be HH:MM.")
+    topic = data.get("default_topic")
+    if topic is not None and (not isinstance(topic, str) or not 1 <= len(topic.strip()) <= 120 or "{" in topic or "}" in topic):
+        raise ValueError(f"{source}: default_topic must be 1-120 characters without braces.")
     raw_steps = data.get("steps")
     if not isinstance(raw_steps, list) or not 1 <= len(raw_steps) <= _MAX_STEPS:
         raise ValueError(f"{source}: a template needs 1-{_MAX_STEPS} steps.")
@@ -80,7 +85,14 @@ def _parse_template(data: Any, source: str) -> TaskTemplate:
         if params is not None and not isinstance(params, dict):
             raise ValueError(f"{source}: step params must be an object.")
         steps.append(TemplateStep(step_title.strip(), kind, params))
-    return TaskTemplate(template_id, title.strip(), tuple(keywords), default_time, tuple(steps))
+    return TaskTemplate(
+        template_id,
+        title.strip(),
+        tuple(keywords),
+        default_time,
+        tuple(steps),
+        topic.strip() if isinstance(topic, str) else None,
+    )
 
 
 def load_templates(directory: Path | str = DEFAULT_TEMPLATES_DIR) -> dict[str, TaskTemplate]:

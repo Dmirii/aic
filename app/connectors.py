@@ -293,9 +293,12 @@ class ConnectorRegistry:
             role = self.action_role_for(params.get("connector_id"), params.get("action"))
             if role is None:
                 raise ValueError("Unknown connector or action.")
+            # The role is stored with the step: the policy reads it to decide whether a send needs approval.
             if role == SEND_ROLE:
-                return self._check_step_params("external.send_message", params)
-            return self._check_step_params("source.read_connector", params)
+                canonical = self._check_step_params("external.send_message", params)
+            else:
+                canonical = self._check_step_params("source.read_connector", params)
+            return {**(canonical or {}), "role": role}
         if action_kind not in STEP_KINDS_WITH_PARAMS:
             if params:
                 raise ValueError("This action does not accept parameters.")

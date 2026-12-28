@@ -1,0 +1,29 @@
+{
+  "id": "find_prepare_send",
+  "title": "Найти, подготовить и отправить владельцу",
+  "keywords": ["анекдот", "шутк", "найди и пришли", "найди и отправь", "найти и отправить"],
+  "default_topic": "свежие смешные анекдоты",
+  "schedule_default_time": "09:00",
+  "steps": [
+    {
+      "title": "Найти по теме (веб-поиск)",
+      "action_kind": "web.search",
+      "params": {"query": "{goal_topic}", "max_results": 5, "output": "found"}
+    },
+    {
+      "title": "Выбрать и подготовить один результат",
+      "action_kind": "draft.write_internal",
+      "params": {"output": "prepared"}
+    },
+    {
+      "title": "Отправить владельцу в Telegram (по одобрению)",
+      "action_kind": "connector.call",
+      "params": {
+        "connector_id": "telegram-owner",
+        "action": "send",
+        "chat_id": "owner",
+        "template": "{prepared}"
+      }
+    }
+  ]
+}
