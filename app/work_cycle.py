@@ -174,6 +174,8 @@ class WorkCycle:
                 text = _PLACEHOLDER_RE.sub(lambda m: _memory_text(memory, m.group(0)), params["template"])
             except KeyError:
                 raise ConnectorUnavailable("memory_missing") from None
+            # Owner format (2026-12-28): "Задача (id): результат", so the owner can tie each message to its task.
+            text = f"Задача ({candidate['work_item_id'][:8]}): {text}"
             self.connectors.run(params["connector_id"], params["action"], {"chat_id": params["chat_id"], "text": text})
             return "Отправлено владельцу в Telegram"
         raise ValueError("No handler for this action kind.")
