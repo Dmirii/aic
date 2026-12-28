@@ -34,7 +34,7 @@ class DashboardStructureParser(HTMLParser):
             self.status_links.append(attributes.get("href"))
         if element_id == "connector-filter-toggle":
             self.filter_in_toolbar = any(
-                "connector-toolbar" in parent_classes for _, parent_classes in self._stack
+                "work-controls-frame" in parent_classes for _, parent_classes in self._stack
             )
             self.filter_attributes = attributes
         if tag not in self.void_tags:
@@ -229,7 +229,7 @@ class DashboardDomTests(unittest.TestCase):
         self.assertEqual(parser.filter_attributes.get("aria-controls"), "connector-grid")
         self.assertEqual(parser.filter_attributes.get("aria-pressed"), "false")
         self.assertIn("@media(max-width:620px){.connector-heading", page)
-        self.assertIn(".connector-toolbar{width:100%;margin-left:0}", page)
+        self.assertIn(".work-controls-frame{display:flex", page)
 
 
 
