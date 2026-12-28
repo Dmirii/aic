@@ -170,7 +170,7 @@ class DashboardDomTests(unittest.TestCase):
         status = (PROJECT_ROOT / "web/status-dashboard.html").read_text(encoding="utf-8")
         for marker in (
             "AIC · ЛОКАЛЬНЫЙ ПЕРСОНАЛЬНЫЙ ТЕРМИНАЛ",
-            "07 / СИСТЕМА · ДЕТАЛИ",
+            "СОСТОЯНИЕ ЯДРА",
             "01 / ЗАДАЧИ",
             "03 / ЛОКАЛЬНЫЙ ЧАТ",
             "06 / ПРОФИЛЬ ВЛАДЕЛЬЦА",
