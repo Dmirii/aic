@@ -40,7 +40,8 @@ class TaskControlCommandTests(unittest.TestCase):
         self.assertIn("черновик", reply)
 
     def test_tasks_with_nothing_open(self) -> None:
-        self.assertEqual(self.router.execute("/tasks", CHANNEL_MAIL), "Открытых задач нет.")
+        self.assertEqual(self.router.execute("/tasks", CHANNEL_CHAT), "Открытых задач нет.")
+        self.assertIn("только владельцу", self.router.execute("/tasks", CHANNEL_MAIL))
 
     def test_pause_needs_a_running_task_and_a_long_enough_number(self) -> None:
         self.assertIn("Укажите номер", self.router.execute("/pause abc", CHANNEL_CHAT))
@@ -67,7 +68,8 @@ class TaskControlCommandTests(unittest.TestCase):
 
     def test_stop_disables_the_cycle_and_pauses_running_tasks(self) -> None:
         item = self._item("Курс", status="active")
-        reply = self.router.execute("/stop", CHANNEL_TELEGRAM)
+        self.assertIn("только владельцу", self.router.execute("/stop", CHANNEL_TELEGRAM))
+        reply = self.router.execute("/stop", CHANNEL_TELEGRAM, is_owner=True)
         self.assertIn("Приостановлено задач: 1", reply)
         self.assertFalse(self.store.work_cycle_enabled())
         self.assertEqual(self.store.get_work_item(item["id"])["status"], "paused")

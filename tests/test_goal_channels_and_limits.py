@@ -85,7 +85,9 @@ class ChannelAndLimitTests(unittest.TestCase):
         reply = router.execute("/goal курс USD/RUB по вторникам в 10:00", "mail")
         self.assertIn("ждёт вашего решения", reply)
         short = reply.split("/approve ", 1)[1].split()[0]
-        self.assertIn("одобрена", router.execute(f"/approve {short}", "mail"))
+        # Owner decision 2026-12-26: approval is owner-only; mail can never approve, so the plan waits.
+        self.assertIn("только владельцу", router.execute(f"/approve {short}", "mail"))
+        self.assertIn("одобрена", router.execute(f"/approve {short}", "chat", is_owner=True))
         items = self.store.list_work_items(status="active", limit=10)
         self.assertEqual(len(items), 1)
 
