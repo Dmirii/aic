@@ -1022,7 +1022,7 @@ function renderWorkItem(item,taskNo){
   const actionNow=workActionFor(item);
   const actionIcon=workEl('span','work-action-icon'+(actionNow?' on':''),actionNow?actionNow.glyph:'');
   actionIcon.title=actionNow?`Нужно от вас: ${actionNow.label}`:'От вас ничего не нужно';actionIcon.setAttribute('aria-label',actionIcon.title);row.appendChild(actionIcon);
-  row.appendChild(workEl('strong',null,`${taskNo}. ${item.title}`));
+  row.appendChild(workEl('strong',null,`${String(item.id||'').slice(0,8)} · ${taskNo}. ${item.title}`));
   row.appendChild(workEl('span','small',workStatusLabels[item.status]||item.status));
   row.appendChild(workEl('span','small',`${(item.steps||[]).length} подзадач · ${workOriginLabels[item.origin]||item.origin}`));
   node.appendChild(row);
@@ -1132,7 +1132,7 @@ function renderWorkCurrent(fulls){
     :'Сейчас ничего не ждёт вашего решения.';
   for(const item of queue){
     const card=workEl('div','work-card s-'+item.status);
-    card.appendChild(workEl('strong',null,item.title));
+    card.appendChild(workEl('strong',null,`${String(item.id||'').slice(0,8)} · ${item.title}`));
     const plan=(item.steps||[]).map((step)=>step.title).slice(0,3).join(' → ');
     card.appendChild(workEl('span','small',`План: ${plan||'пока без подзадач'}`));
     const approvals=item.pending_approvals||[];
