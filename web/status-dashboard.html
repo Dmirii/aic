@@ -21,13 +21,19 @@ main{padding-top:14px}.section{border:1px solid var(--line);border-left:3px soli
 @media(max-width:640px){.shell{padding:8px 8px 22px}.ribbon{font-size:.55rem;padding:6px 8px}.hero{grid-template-columns:1fr;gap:10px;padding:14px}.hero h1{font-size:2rem}.hero-side{border-left:0;border-top:1px solid var(--line)}.section{margin:10px 0}.grid{grid-template-columns:1fr 1fr}.card{min-height:105px;padding:11px}.value{font-size:.88rem}.detail{font-size:.65rem}.actions>*{flex:1 1 100%;text-align:center}.file-label{display:block}}
 @media(max-width:390px){.grid{grid-template-columns:1fr}.card{min-height:90px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
+
+.hero-face{grid-template-columns:150px minmax(0,1fr) minmax(190px,260px)}
+.status-face{padding:6px;border:2px solid #80b98377;background:#030805;box-shadow:0 0 22px #70ff6a22}
+.status-face img{display:block;width:100%;height:auto;filter:saturate(.83) contrast(1.08)}
+@media(max-width:640px){.hero-face{grid-template-columns:1fr}.status-face{max-width:160px}}
 </style>
 </head>
 <body>
 <div class="shell">
 <div class="ribbon"><span>AIC · ТЕРМИНАЛ МОНИТОРИНГА</span><span>ТОЛЬКО ЧТЕНИЕ // БЕЗ УДАЛЁННОГО УПРАВЛЕНИЯ</span><span id="source-mode">ПРОВЕРКА ИСТОЧНИКА</span></div>
-<header class="hero">
-  <div><div class="eyebrow">ЛИЧНЫЙ ПОМОЩНИК В СТИЛЕ ROBCO</div><h1>AIC · НАБЛЮДЕНИЕ<span>ПАНЕЛЬ МОНИТОРИНГА · ТОЛЬКО ЧТЕНИЕ</span></h1><p>Обезличенные состояния сервисов. Панель не показывает переписку, запросы поиска, контакты, пути, профиль и секреты; выполнять действия через неё нельзя.</p><div class="readout" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="message">Ожидаю безопасный снимок JSON…</span></div></div>
+<header class="hero hero-face">
+  <div class="status-face"><img src="/assets/aic-terminal-avatar.png" alt="Портрет AIC"></div>
+  <div><h1>AIC · НАБЛЮДЕНИЕ<span>ПАНЕЛЬ МОНИТОРИНГА · ТОЛЬКО ЧТЕНИЕ</span></h1><p>Обезличенные состояния сервисов. Панель не показывает переписку, запросы поиска, контакты, пути, профиль и секреты; выполнять действия через неё нельзя.</p><div class="readout" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="message">Ожидаю безопасный снимок JSON…</span></div></div>
   <div class="hero-side"><span>ПОСЛЕДНИЙ СНИМОК · UTC</span><strong id="updated">—</strong><span style="margin-top:12px">ПУБЛИЧНЫЕ УПРАВЛЕНИЯ</span><strong>ОТКЛЮЧЕНЫ</strong></div>
 </header>
 <main>

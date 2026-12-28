@@ -92,6 +92,7 @@ class WorkCycleEvalTests(unittest.TestCase):
         self.assertIn("ЧЕРНОВИК-СЕКРЕТНЫЙ-ТЕКСТ", steps[0]["result_text"])
         self.assertIn("work_step_done", self._journal_text())
         self.assertRegex(self._journal_text(), r"work_step_done[^\n]* \d+ мс")
+        self.assertIn(f"Задача {item_id[:8]}: ", self._journal_text())
         self.assertNotIn("ЧЕРНОВИК-СЕКРЕТНЫЙ-ТЕКСТ", self._journal_text())
 
     def test_e3_budget_stops_execution_and_pauses_item(self) -> None:
