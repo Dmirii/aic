@@ -696,10 +696,10 @@ class CoreTests(unittest.TestCase):
                     ):
                         self.assertNotIn(marker, rendered)
                     self.assertIn("Состояние и детали", page.text)
-                    self.assertIn("Скачать обезличенный статус", page.text)
+                    self.assertNotIn("Скачать обезличенный статус", page.text)
                     self.assertIn("aic.public-status", preview.text)
                     self.assertIn("Открыть JSON-файл статуса", preview.text)
-                    self.assertIn("anchor.download='status.json'", page.text)
+                    self.assertNotIn("anchor.download='status.json'", page.text)
                     self.assertIn("link.download='status.json'", preview.text)
                     self.assertNotIn("aic-public-status-" + "v1.json", page.text)
                     self.assertNotIn('id="add-local-folder"', preview.text)
