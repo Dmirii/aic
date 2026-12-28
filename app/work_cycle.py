@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 MAX_TICK_STEPS = 5
 # Earlier results given to a draft step: bounded so a long task cannot flood the model context.
 _CONTEXT_STEP_MAX = 1200
+# A step may name its result with `"output"`; later steps read it as `{name}` or `{name[field]}`.
+_OUTPUT_KEY_RE = re.compile(r"[a-z][a-z0-9_]{1,39}")
 _CONTEXT_TOTAL_MAX = 4000
 
 _DRAFT_SYSTEM_PROMPT = (
@@ -143,7 +145,9 @@ class WorkCycle:
                     ),
                 },
             ]
-            return str(self.model.chat(messages)).strip()
+            text = str(self.model.chat(messages)).strip()
+            self._save_output(candidate, {"text": text})
+            return text
         if kind == "journal.write":
             return title
         if kind == "memory.propose":
@@ -152,10 +156,12 @@ class WorkCycle:
         if kind == "web.search":
             params = _load_params(candidate)
             response = self.connectors.run_web_search(params["query"], params["max_results"])
+            self._save_output(candidate, response)
             return self._keep_connector_result(candidate, "web", "search", response, "Веб-поиск")
         if kind == "source.read_connector":
             params = _load_params(candidate)
             payload = self.connectors.run(params["connector_id"], params["action"], params)
+            self._save_output(candidate, payload)
             return self._keep_connector_result(
                 candidate, params["connector_id"], params["action"], payload, "Чтение источника"
             )
@@ -220,6 +226,19 @@ class WorkCycle:
         self.store.record_step_outcome(candidate["step_id"], status="ok", summary=summary, artifact_id=artifact_id)
         return summary
 
+    def _save_output(self, candidate: dict[str, Any], value: Any) -> None:
+        """Keep a step's result in task memory when the step names it with `output`."""
+
+        raw = candidate.get("params_json")
+        if not raw:
+            return
+        key = json.loads(raw).get("output")
+        if key is None:
+            return
+        if not isinstance(key, str) or not _OUTPUT_KEY_RE.fullmatch(key):
+            raise ValueError("Step output name must be a short lowercase identifier.")
+        self.store.upsert_task_memory(candidate["work_item_id"], key, json.dumps(value, ensure_ascii=False), None)
+
     def _journal(self, event_type: str, summary: str, work_item_id: str | None = None) -> None:
         # The task id is stored in its own column, so the journal can show it without parsing text.
         # Subtasks report under their main task, so the journal shows the main task id.
@@ -228,9 +247,14 @@ class WorkCycle:
 
 
 def _memory_text(memory: dict[str, dict[str, Any]], placeholder: str) -> str:
-    key, field = re.fullmatch(r"\{([a-z0-9_]+)\[([a-z0-9_]+)\]\}", placeholder).groups()
-    value = memory[key]["value"][field]  # KeyError means the fact was never saved
-    return str(value)
+    key, field = _PLACEHOLDER_RE.fullmatch(placeholder).groups()
+    value = memory[key]["value"]  # KeyError means the value was never saved
+    if field is not None:
+        return str(value[field])
+    # A bare {name} is only valid for a plain text result; structured data needs a field.
+    if isinstance(value, dict) and set(value) == {"text"}:
+        return str(value["text"])
+    raise KeyError(key)
 
 
 def _load_params(candidate: dict[str, Any]) -> dict[str, Any]:

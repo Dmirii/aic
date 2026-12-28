@@ -1,0 +1,28 @@
+{
+  "id": "joke_owner",
+  "title": "Анекдот владельцу",
+  "keywords": ["анекдот", "шутк"],
+  "schedule_default_time": "09:00",
+  "steps": [
+    {
+      "title": "Найти свежие анекдоты (веб-поиск)",
+      "action_kind": "web.search",
+      "params": {"query": "свежие смешные анекдоты", "max_results": 5, "output": "jokes_search"}
+    },
+    {
+      "title": "Выбрать один анекдот из результатов поиска",
+      "action_kind": "draft.write_internal",
+      "params": {"output": "joke"}
+    },
+    {
+      "title": "Отправить владельцу в Telegram",
+      "action_kind": "external.send_message",
+      "params": {
+        "connector_id": "telegram-owner",
+        "action": "send",
+        "chat_id": "owner",
+        "template": "{joke}"
+      }
+    }
+  ]
+}

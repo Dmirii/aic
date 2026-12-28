@@ -34,12 +34,16 @@ MAX_PATH_CHARS = 300
 MAX_WEB_RESULTS = 5
 _CONNECTOR_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _MEMORY_KEY_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
-_PLACEHOLDER_RE = re.compile(r"\{[a-z][a-z0-9_]{0,39}\[[a-z][a-z0-9_]{0,39}\]\}")
+# One grammar for message templates: {name} (plain text result) or {name[field]} (a field of a result).
+_PLACEHOLDER_RE = re.compile(r"\{([a-z][a-z0-9_]{0,39})(?:\[([a-z][a-z0-9_]{0,39})\])?\}")
 
 # Step kinds that use the registry, with the parameters each one accepts.
 STEP_KINDS_WITH_PARAMS = frozenset(
     {"web.search", "source.read_connector", "external.send_message", "memory.task_write"}
 )
+# A step that produces a result may name it; later steps read it as {name} or {name[field]}.
+OUTPUT_KINDS = frozenset({"web.search", "source.read_connector", "draft.write_internal"})
+_OUTPUT_NAME_RE = re.compile(r"[a-z][a-z0-9_]{1,39}")
 
 
 class ConnectorUnavailable(RuntimeError):
@@ -253,6 +257,20 @@ class ConnectorRegistry:
     def check_step(self, action_kind: str, params: dict[str, Any] | None) -> dict[str, Any] | None:
         """Validate step parameters at creation time. Returns canonical params or None."""
 
+        output = None
+        if isinstance(params, dict) and "output" in params:
+            params = dict(params)
+            output = params.pop("output")
+            if not isinstance(output, str) or not _OUTPUT_NAME_RE.fullmatch(output):
+                raise ValueError("Step output name must be a short lowercase identifier.")
+            if action_kind not in OUTPUT_KINDS:
+                raise ValueError("This action cannot name its output.")
+        canonical = self._check_step_params(action_kind, params)
+        if output is not None:
+            canonical = {**(canonical or {}), "output": output}
+        return canonical
+
+    def _check_step_params(self, action_kind: str, params: dict[str, Any] | None) -> dict[str, Any] | None:
         if action_kind not in STEP_KINDS_WITH_PARAMS:
             if params:
                 raise ValueError("This action does not accept parameters.")
@@ -298,9 +316,9 @@ class ConnectorRegistry:
             # Every recipient of this connector is an allowlisted owner account.
             canonical["self"] = True
             template = _text_param(params, "template", MAX_MESSAGE_CHARS)
-            # Only {key[field]} placeholders are allowed; no attributes, indexes or format specs.
+            # Only {name} and {name[field]} placeholders are allowed; no attributes, indexes or format specs.
             if "{" in _PLACEHOLDER_RE.sub("", template) or "}" in _PLACEHOLDER_RE.sub("", template):
-                raise ValueError("Message template may only use {key[field]} placeholders.")
+                raise ValueError("Message template may only use {name} or {name[field]} placeholders.")
             canonical["template"] = template
         elif "path" in params:
             canonical["path"] = _text_param(params, "path", MAX_PATH_CHARS)
