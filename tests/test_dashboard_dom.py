@@ -146,8 +146,8 @@ class DashboardDomTests(unittest.TestCase):
         connectors_fragment = page[
             page.index('<section id="connectors-panel"') : page.index('<section id="chat-panel"')
         ]
-        self.assertIn('<section id="yandex-panel"', connectors_fragment)
-        self.assertIn('<section id="mailru-panel"', connectors_fragment)
+        self.assertIn('<div id="yandex-panel" class="connector-subpanel"', connectors_fragment)
+        self.assertIn('<div id="mailru-panel" class="connector-subpanel"', connectors_fragment)
         self.assertIn("document.querySelectorAll('main section')", page)
         self.assertIn('sections.forEach((section, index)', page)
         result = subprocess.run(
