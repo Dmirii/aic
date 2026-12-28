@@ -604,7 +604,7 @@ class CoreTests(unittest.TestCase):
             "document.querySelectorAll('[data-connector], [data-connector-block]')",
             "const isCard=typeof block.dataset.connector==='string';",
             "const filteredInactive=hideInactiveConnectors&&!isCard&&onlineConnectors[connector]!==true;",
-            "const visible=isCard||(connectorVisibility[connector]===true&&!filteredInactive);",
+            "const visible=isCard?!block.hidden:(connectorVisibility[connector]===true&&!filteredInactive);",
             "const yandexMail=renderRemoteConnector('yandex-mail',yandex.mail);",
             'id="connector-filter-toggle"',
             'id="connector-filter-empty"',
