@@ -92,7 +92,10 @@ class WorkCycleEvalTests(unittest.TestCase):
         self.assertIn("ЧЕРНОВИК-СЕКРЕТНЫЙ-ТЕКСТ", steps[0]["result_text"])
         self.assertIn("work_step_done", self._journal_text())
         self.assertRegex(self._journal_text(), r"work_step_done[^\n]* \d+ мс")
-        self.assertIn(f"Задача {item_id[:8]}: ", self._journal_text())
+        with closing(sqlite3.connect(self.store.path)) as connection:
+            ids = [row[0] for row in connection.execute("SELECT work_item_id FROM journal_entries WHERE event_type = 'work_step_done'")]
+        self.assertTrue(ids)
+        self.assertTrue(all(value == item_id for value in ids))
         self.assertNotIn("ЧЕРНОВИК-СЕКРЕТНЫЙ-ТЕКСТ", self._journal_text())
 
     def test_e3_budget_stops_execution_and_pauses_item(self) -> None:

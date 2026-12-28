@@ -619,6 +619,16 @@ class SQLiteStore:
                 )
 
     @staticmethod
+    def _migrate_journal_task_id(connection: sqlite3.Connection) -> None:
+        """Additive migration: journal rows can name the work item (task) they belong to."""
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(journal_entries)").fetchall()}
+        if not columns:
+            return
+        if "work_item_id" not in columns:
+            with connection:
+                connection.execute("ALTER TABLE journal_entries ADD COLUMN work_item_id TEXT")
+
+    @staticmethod
     def _migrate_channel_constraints(connection: sqlite3.Connection) -> None:
         """Add the Mail.ru conversation channel without dropping old chat history."""
         row = connection.execute(
@@ -746,6 +756,7 @@ class SQLiteStore:
             self._migrate_channel_constraints(connection)
             self._migrate_work_steps(connection)
             self._migrate_work_items(connection)
+            self._migrate_journal_task_id(connection)
             self._ensure_message_fts(connection, rebuild=current_version < _SCHEMA_VERSION)
             with connection:
                 connection.execute(
@@ -2342,17 +2353,24 @@ class SQLiteStore:
 
     # Daily journal --------------------------------------------------------
 
-    def add_journal_entry(self, event_type: str, summary: str, source_ref: str | None = None) -> dict[str, Any]:
+    def add_journal_entry(
+        self,
+        event_type: str,
+        summary: str,
+        source_ref: str | None = None,
+        work_item_id: str | None = None,
+    ) -> dict[str, Any]:
         safe_event, _ = _redact_export_value(event_type[:50])
         safe_summary, _ = _redact_export_value(summary[:2000])
         safe_ref, _ = _portable_source_ref(source_ref)
+        safe_item = work_item_id[:64] if work_item_id else None
         timestamp = _now()
         with self._connection() as connection:
             with connection:
                 cursor = connection.execute(
-                    """INSERT INTO journal_entries (event_type, summary, source_ref, created_at)
-                       VALUES (?, ?, ?, ?)""",
-                    (safe_event, safe_summary, safe_ref, timestamp),
+                    """INSERT INTO journal_entries (event_type, summary, source_ref, created_at, work_item_id)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (safe_event, safe_summary, safe_ref, timestamp, safe_item),
                 )
                 entry_id = int(cursor.lastrowid)
         return self.get_journal_entry(entry_id)  # type: ignore[return-value]

@@ -221,9 +221,8 @@ class WorkCycle:
         return summary
 
     def _journal(self, event_type: str, summary: str, work_item_id: str | None = None) -> None:
-        # Task id is written as its first 8 characters, the same short form the owner uses in commands.
-        prefix = f"Задача {work_item_id[:8]}: " if work_item_id else ""
-        self.store.add_journal_entry(event_type, prefix + summary)
+        # The task id is stored in its own column, so the journal can show it without parsing text.
+        self.store.add_journal_entry(event_type, summary, work_item_id=work_item_id)
 
 
 def _memory_text(memory: dict[str, dict[str, Any]], placeholder: str) -> str:
