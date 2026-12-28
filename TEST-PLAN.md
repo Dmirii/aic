@@ -145,3 +145,16 @@ Work-registry and cycle results are reported with the checklist in `docs/windows
 - Record each phase as `PASS`, `FAIL`, `BLOCKED`, or `NOT READY`; include only sanitized outcomes and test IDs.
 - Keep credentials, personal IDs/addresses, message bodies, real filenames, and voice samples out of logs and this plan.
 - A failed live-service check should not be “fixed” by disabling allowlists, opening the API to the LAN, or falling back to a cloud TTS service.
+
+## Команды, задачи и картинки в чате (2026-12-26)
+
+| Проверка | Файлы | Как |
+| --- | --- | --- |
+| Реестр команд: `/help`, `/goal`, `/approve`, `/reject`, `/tasks`, `/pause`, `/resume`, `/stop`, `/image` — все каналы; `/project`, `/progress` — только чат | `tests/test_commands.py`, `tests/test_task_control_commands.py`, `tests/test_session_project.py` | автоматически |
+| Неизвестная команда: одинаковый ответ в чате, Telegram и почте | `tests/test_unknown_command.py`, `tests/test_remote_channels.py` | автоматически |
+| `/image`: общий поиск, лимит по каналам, ссылки в чате и почте, фото в Telegram | `tests/test_image_command_global.py`, `tests/test_telegram_images.py` | автоматически |
+| `/tasks`, `/pause`, `/resume`, `/stop`: номера, статусы, аварийная остановка | `tests/test_task_control_commands.py` | автоматически |
+| `/project`, `/progress`: привязка по сессии, шаги с отметками | `tests/test_session_project.py` | автоматически |
+| Длительность шагов в журнале (`work_step_done ... мс`) | `tests/test_work_cycle.py` | автоматически |
+| Порядок строк блока «Задачи», рамка управления, кнопки «Свернуть» и «?» | `tests/test_dashboard_dom.py` | структура; визуально — вручную, не сделано |
+| Ваша проверка: `/tasks`, `/pause`, `/resume`, `/stop`, `/project`, `/progress`, `/image ромашка` в чате; `/helpp` — ответ «Такой команды нет» | `docs/owner-test-guide.md`, раздел «Команды в чате» | вручную, ждёт вас |

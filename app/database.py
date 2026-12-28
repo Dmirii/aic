@@ -246,6 +246,15 @@ CREATE INDEX IF NOT EXISTS ix_work_items_status
 CREATE INDEX IF NOT EXISTS ix_work_items_origin
     ON work_items (origin, status);
 
+-- Owner's chat session bound to one task (режим 2, первый срез). Additive; one task per session.
+CREATE TABLE IF NOT EXISTS session_projects (
+    channel TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    work_item_id TEXT NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (channel, session_id)
+);
+
 CREATE TABLE IF NOT EXISTS work_steps (
     id TEXT PRIMARY KEY,
     work_item_id TEXT NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
@@ -2757,6 +2766,24 @@ class SQLiteStore:
                             (timestamp, approval["work_item_id"]),
                         )
         return {"id": approval_id, "status": new_status}
+
+    def bind_session_project(self, channel: str, session_id: str, work_item_id: str) -> None:
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    """INSERT INTO session_projects (channel, session_id, work_item_id, created_at)
+                       VALUES (?, ?, ?, ?)
+                       ON CONFLICT(channel, session_id) DO UPDATE SET work_item_id = excluded.work_item_id""",
+                    (channel, session_id, work_item_id, _now()),
+                )
+
+    def session_project_id(self, channel: str, session_id: str) -> str | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT work_item_id FROM session_projects WHERE channel = ? AND session_id = ?",
+                (channel, session_id),
+            ).fetchone()
+        return row["work_item_id"] if row else None
 
     def set_work_item_status(self, work_item_id: str, action: str) -> dict[str, Any] | None:
         transitions = {
