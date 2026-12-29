@@ -53,6 +53,17 @@ _FILE_DRAFT_SYSTEM_PROMPT = (
     "без пояснений до и после и без ограждений из трёх обратных кавычек. Без обращений к внешним сервисам."
 )
 _SKILL_MAX_CHARS = 6000
+# Owner-facing reasons for a step that failed for good. Unknown codes are shown as the code itself.
+_FAILURE_REASONS = {
+    "step_timeout": "шаг выполнялся дольше допустимого времени",
+    "execution_failed": "внутренняя ошибка при выполнении шага",
+    "memory_missing": "нет результата предыдущего шага",
+    "file_refused": "файл не прошёл проверку (имя, размер или содержимое)",
+    "files_unavailable": "папка задач недоступна",
+    "unknown_action": "такое действие не поддерживается",
+    "no_web_connector": "веб-поиск не подключён",
+    "skill_missing": "указанный скилл не найден",
+}
 _DRAFT_SYSTEM_PROMPT = (
     "Ты помогаешь владельцу готовить внутренние черновики. Пиши кратко, по-русски, "
     "без выдуманных фактов и без обращений к внешним сервисам."
@@ -135,6 +146,7 @@ class WorkCycle:
                 # The worker thread cannot be stopped; its result is dropped, so the step never completes twice.
                 self.store.fail_step(step_id, "step_timeout")
                 self._journal("work_step_failed", f"{kind}: step_timeout", candidate["work_item_id"])
+                self._notify_failure(candidate, "step_timeout")
                 held += 1
                 continue
             except ConnectorUnavailable as exc:
@@ -146,12 +158,14 @@ class WorkCycle:
                 # Only a fixed code reaches the journal, never provider text.
                 self.store.fail_step(step_id, exc.code)
                 self._journal("work_step_failed", f"{kind}: {exc.code}", candidate["work_item_id"])
+                self._notify_failure(candidate, exc.code)
                 held += 1
                 continue
             except Exception:  # noqa: BLE001 - keep the cycle alive; the detail stays out of the journal
                 logger.warning("Work step %s failed during execution.", step_id)
                 self.store.fail_step(step_id, "execution_failed")
                 self._journal("work_step_failed", f"{kind}: execution failed", candidate["work_item_id"])
+                self._notify_failure(candidate, "execution_failed")
                 held += 1
                 continue
 
@@ -207,7 +221,24 @@ class WorkCycle:
         self._notify_owner(
             candidate["work_item_id"],
             f"Источник не отвечает после трёх повторов («{candidate['step_title']}»). "
-            "Задача на паузе, решение за вами: возобновите её в дашборде.",
+            "Задача на паузе. Решение за вами: /retry <номер>, /resume <номер> или /cancel <номер> (номер — из /tasks).",
+        )
+
+    def _notify_failure(self, candidate: dict[str, Any], code: str) -> None:
+        """Tell the owner about a step that failed for good, with the two ways to decide what happens next.
+
+        Retries of a source read are not reported here: they go to the journal, and the owner hears
+        only when the source gives up (see `_handle_source_failure`). The text is fixed; codes only.
+        """
+
+        short = str(candidate["work_item_id"])[:8]
+        reason = _FAILURE_REASONS.get(code, f"код {code}")
+        self._notify_owner(
+            candidate["work_item_id"],
+            f"шаг «{candidate['step_title']}» не выполнен, причина: {reason}.\n"
+            f"Повторить: /retry {short}\n"
+            f"Отменить: /cancel {short}\n"
+            "Если ничего не делать, задача останется с упавшим шагом и дальше не пойдёт.",
         )
 
     def _notify_owner(self, work_item_id: str, text: str) -> bool:

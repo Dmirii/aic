@@ -1030,9 +1030,9 @@ function renderWorkItem(item,taskNo){
   const actionNow=workActionFor(item);
   const actionIcon=workEl('span','work-action-icon'+(actionNow?' on':''),actionNow?actionNow.glyph:'');
   actionIcon.title=actionNow?`Нужно от вас: ${actionNow.label}`:'От вас ничего не нужно';actionIcon.setAttribute('aria-label',actionIcon.title);row.appendChild(actionIcon);
+  const stepList=item.steps||[];const doneSteps=stepList.filter((step)=>step.status==='done').length;
   row.appendChild(workEl('strong',null,workTaskLabel(item,taskNo)));
-  row.appendChild(workEl('span','small',workStatusLabels[item.status]||item.status));
-  row.appendChild(workEl('span','small',`${(item.steps||[]).length} подзадач · ${workOriginLabels[item.origin]||item.origin}`));
+  row.appendChild(workEl('span','small',`${doneSteps}/${stepList.length} шагов`));
   node.appendChild(row);
   const children=workEl('div','work-children');children.hidden=!expanded;
   const toggle=()=>{const open=children.hidden;children.hidden=!open;row.setAttribute('aria-expanded',String(open));row.firstChild.textContent=open?'▾':'▸';if(open)workExpanded.add(item.id);else workExpanded.delete(item.id);};
@@ -1210,9 +1210,25 @@ function renderWorkList(){
     list.appendChild(workEl('div','entry',workCache.length?'В этом фильтре задач нет.':'Задач пока нет. Напишите в чате /goal и цель.'));
     return;
   }
-  const ordered=shown.slice().sort((a,b)=>workAttentionRank(a)-workAttentionRank(b));
-  for(const item of ordered)list.appendChild(renderWorkItem(item,workCache.indexOf(item)+1));
+  // Groups by status (owner decision 2026-12-29). Finished and dropped groups start collapsed.
+  for(const section of workSections){
+    const items=shown.filter(section.match);
+    if(!items.length)continue;
+    const group=document.createElement('details');group.className='work-section';group.dataset.section=section.key;
+    group.open=section.open||workSectionOpen.has(section.key);
+    group.addEventListener('toggle',()=>{if(group.open)workSectionOpen.add(section.key);else workSectionOpen.delete(section.key);});
+    const head=document.createElement('summary');head.textContent=`${section.title} · ${items.length}`;group.appendChild(head);
+    for(const item of items)group.appendChild(renderWorkItem(item,workCache.indexOf(item)+1));
+    list.appendChild(group);
+  }
 }
+const workSections=[
+  {key:'decide',title:'Ждут решения',open:true,match:(item)=>workIsQueued(item)||['draft','paused'].includes(item.status)},
+  {key:'running',title:'Выполняются',open:true,match:(item)=>item.status==='active'},
+  {key:'done',title:'Готово',open:false,match:(item)=>item.status==='completed'},
+  {key:'dropped',title:'Отклонённые и отменённые',open:false,match:(item)=>item.status==='cancelled'},
+];
+const workSectionOpen=new Set();
 $('work-items-refresh').addEventListener('click',loadWorkItems);
 for(const b of document.querySelectorAll('[data-work-filter]'))b.addEventListener('click',()=>{workFilter=b.dataset.workFilter;renderWorkList();});
 loadWorkItems().catch((e)=>console.error(e));

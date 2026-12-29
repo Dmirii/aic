@@ -69,6 +69,48 @@ def resume_text(store: Any, prefix: str) -> str:
     )
 
 
+def _find_one(store: Any, prefix: str, statuses: tuple[str, ...], action: str) -> tuple[dict | None, str | None]:
+    """The one task whose id starts with prefix and whose status is in `statuses`, or a message why not."""
+    prefix = (prefix or "").strip().lower()
+    if len(prefix) < _MIN_PREFIX:
+        return None, f"Укажите номер задачи из /tasks, например: /{action} 1a2b3c4d"
+    matches = [
+        item for item in store.list_work_items(limit=200)
+        if item.get("status") in statuses and item["id"].lower().startswith(prefix)
+    ]
+    if not matches:
+        return None, "Задачи с таким номером нет или она сейчас не в нужном состоянии. Проверьте номер в /tasks."
+    if len(matches) > 1:
+        return None, "Номер не однозначен. Укажите больше символов из /tasks."
+    return matches[0], None
+
+
+def retry_text(store: Any, prefix: str) -> str:
+    """Put the failed step of one task back in the queue. The task must be running, not paused."""
+    item, problem = _find_one(store, prefix, ("active", "paused"), "retry")
+    if item is None:
+        return problem or ""
+    if item.get("status") == "paused":
+        return "Задача на паузе. Сначала возобновите её: /resume <номер>, потом повторите шаг."
+    if not store.retry_failed_step(item["id"]):
+        return "У этой задачи нет упавшего шага, повторять нечего."
+    store.add_journal_entry("work_step_retry_requested", "Повтор упавшего шага по команде владельца", work_item_id=item["id"])
+    return f"Шаг задачи «{item.get('title', '')}» поставлен на повтор. Он выполнится при следующем запуске цикла."
+
+
+def cancel_text(store: Any, prefix: str) -> str:
+    """Stop one task for good. Its unfinished steps are cancelled; the journal keeps the record."""
+    item, problem = _find_one(store, prefix, ("draft", "active", "paused", "awaiting_approval"), "cancel")
+    if item is None:
+        return problem or ""
+    if item.get("status") == "awaiting_approval":
+        return "Задача ждёт решения. Отклонить план можно командой /reject <номер>."
+    if store.set_work_item_status(item["id"], "cancel") is None:
+        return "Задачу сейчас нельзя отменить."
+    store.add_journal_entry("work_item_cancelled", "Задача отменена командой владельца", work_item_id=item["id"])
+    return f"Задача «{item.get('title', '')}» отменена. Её невыполненные шаги больше не запустятся."
+
+
 def stop_text(store: Any) -> str:
     """Emergency stop: disable the work cycle and pause every running task."""
     result = store.kill_switch()
@@ -133,4 +175,8 @@ def task_command_text(store: Any, name: str, args: str) -> str:
         return resume_text(store, args)
     if name == "stop":
         return stop_text(store)
+    if name == "retry":
+        return retry_text(store, args)
+    if name == "cancel":
+        return cancel_text(store, args)
     raise ValueError(f"Unknown task command: {name}")
