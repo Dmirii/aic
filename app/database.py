@@ -428,6 +428,15 @@ def _validate_checkpoint(checkpoint: dict[str, Any]) -> str:
 
 
 
+def _is_allowlisted_send(step: Any) -> bool:
+    """True only for a stored mail step that the connector marked as a send to the mail allowlist."""
+    try:
+        params = json.loads(step["params_json"] or "{}")
+    except (TypeError, ValueError):
+        return False
+    return isinstance(params, dict) and params.get("allowlisted") is True
+
+
 def _is_owner_self_send(step: Any) -> bool:
     """True only for a stored step that the connector marked as a send to the owner."""
     try:
@@ -621,6 +630,9 @@ class SQLiteStore:
                 connection.execute("ALTER TABLE work_items ADD COLUMN schedule_weekdays TEXT")
             if "schedule_dates" not in columns:
                 connection.execute("ALTER TABLE work_items ADD COLUMN schedule_dates TEXT")
+            if "reply_channel" not in columns:
+                # Where the result goes when the goal does not name a channel: the channel the task came from.
+                connection.execute("ALTER TABLE work_items ADD COLUMN reply_channel TEXT")
             if "money_budget" not in columns:
                 connection.execute(
                     "ALTER TABLE work_items ADD COLUMN money_budget INTEGER NOT NULL DEFAULT 0 "
@@ -2679,9 +2691,12 @@ class SQLiteStore:
         priority: int = 0,
         money_budget: int = 0,
         owner_approval_required: bool = False,
+        reply_channel: str | None = None,
     ) -> dict[str, Any]:
         if origin not in self._WORK_ORIGINS:
             raise ValueError("Unknown work origin.")
+        if reply_channel not in (None, "chat", "telegram", "mailru"):
+            raise ValueError("Unknown reply channel.")
         if requested_level not in (1, 2, 3):
             raise ValueError("Requested level must be 1, 2 or 3.")
         if not isinstance(step_budget, int) or not 1 <= step_budget <= self._WORK_BUDGET_MAX:
@@ -2718,10 +2733,10 @@ class SQLiteStore:
                 connection.execute(
                     """INSERT INTO work_items
                        (id, origin, parent_id, title, goal, requested_level, approved_level, status,
-                        priority, step_budget, steps_used, money_budget, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)""",
+                        priority, step_budget, steps_used, money_budget, created_at, updated_at, reply_channel)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)""",
                     (item_id, origin, parent_id, title, goal, requested_level, approved_level, status,
-                     priority, step_budget, money_budget, timestamp, timestamp),
+                     priority, step_budget, money_budget, timestamp, timestamp, reply_channel),
                 )
         return self.get_work_item(item_id)  # type: ignore[return-value]
 
@@ -3003,6 +3018,7 @@ class SQLiteStore:
             approved is not None,
             owner_self_send=owner_self_send,
             role=step_role,
+            allowlisted_send=_is_allowlisted_send(step),
         )
         reason = "outside_policy"
         # Spending needs an owner-set money budget for the task; the default is 0.

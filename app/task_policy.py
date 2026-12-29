@@ -102,6 +102,7 @@ def decide(
     action_approved: bool = False,
     owner_self_send: bool = False,
     role: str | None = None,
+    allowlisted_send: bool = False,
 ) -> Decision:
     """Return the policy decision for one planned step.
 
@@ -127,7 +128,9 @@ def decide(
     # The owner's self-send setting covers both message steps: the legacy send step and the
     # connector.call send step (role "send") that the shared task path uses.
     to_self = owner_self_send and (kind == "external.send_message" or (kind == "connector.call" and role == "send"))
-    if to_self:
+    # A mail step to an allowlisted recipient is sent by the owner's list, not per letter (2026-12-29).
+    to_list = allowlisted_send and kind == "connector.call" and role == "send"
+    if to_self or to_list:
         min_level = TaskLevel.DRAFT
         needs_approval = False
     if approved_level < min_level:

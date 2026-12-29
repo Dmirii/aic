@@ -368,6 +368,13 @@ class WorkCycle:
         except KeyError:
             raise ConnectorUnavailable("memory_missing") from None
         # Owner format (2026-12-28): "Задача (id): результат", so the owner can tie each message to its task.
+        if "recipient" in params:
+            # Mail step: the subject names the task, the body is the rendered text (no Telegram prefix).
+            subject = f"AIC: задача ({candidate['work_item_id'][:8]})"
+            self.connectors.run(
+                params["connector_id"], params["action"], {"recipient": params["recipient"], "subject": subject, "text": text}
+            )
+            return "Отправлено по почте"
         text = f"Задача ({candidate['work_item_id'][:8]}): {text}"
         self.connectors.run(params["connector_id"], params["action"], {"chat_id": params["chat_id"], "text": text})
         return "Отправлено владельцу в Telegram"

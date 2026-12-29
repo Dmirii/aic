@@ -429,6 +429,22 @@ class ConnectorRegistry:
             if not re.fullmatch(r"[A-Z]{3}", currency):
                 raise ValueError("Currency must be a three-letter code.")
             canonical["currency"] = currency
+        elif action == SEND_ACTION and hasattr(self._connectors[connector_id], "allowed_recipients"):
+            recipient = params.get("recipient")
+            allowed = self._connectors[connector_id].allowed_recipients
+            if not isinstance(recipient, str) or recipient.strip().lower() not in allowed:
+                raise ValueError("Recipient is not on the mail allowlist.")
+            subject = _text_param(params, "subject", 180)
+            if "\n" in subject or "\r" in subject:
+                raise ValueError("Mail subject must be one line.")
+            template = _text_param(params, "template", MAX_MESSAGE_CHARS)
+            if "{" in _PLACEHOLDER_RE.sub("", template) or "}" in _PLACEHOLDER_RE.sub("", template):
+                raise ValueError("Message template may only use {name} or {name[field]} placeholders.")
+            canonical["recipient"] = recipient.strip().lower()
+            canonical["subject"] = subject
+            canonical["template"] = template
+            # Marks a step the policy may run without a per-letter approval: the allowlist is the owner's decision.
+            canonical["allowlisted"] = True
         elif action == SEND_ACTION:
             chat_id = params.get("chat_id")
             allowed = getattr(self._connectors[connector_id], "allowed_chat_ids", frozenset())
@@ -511,6 +527,39 @@ def search_provider_connector(provider: Any) -> CallableConnector:
         lambda: bool(provider.is_available()),
         param_hints={"search": {"query": "текст поискового запроса"}},
     )
+
+
+class MailAllowlistConnector:
+    """Sends text by Mail.ru to allowlisted recipients only (owner decision 2026-12-29).
+
+    Sends need no approval per letter; the daily limit is enforced by the mail adapter.
+    The recipient is checked again at run time, not only when the step is created.
+    """
+
+    def __init__(
+        self,
+        send_mail: Callable[[str, str, str], None],
+        allowed_recipients: frozenset[str],
+        is_configured: Callable[[], bool],
+    ) -> None:
+        self.spec = ConnectorSpec("mailru-send", "Почта Mail.ru: отправка по списку", "channel", frozenset({SEND_ACTION}))
+        self.allowed_recipients = frozenset(item.strip().lower() for item in allowed_recipients)
+        self.allowed_chat_ids: frozenset[int] = frozenset()
+        self._send_mail = send_mail
+        self._is_configured = is_configured
+
+    def available(self) -> bool:
+        try:
+            return bool(self.allowed_recipients) and bool(self._is_configured())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def run(self, action: str, params: dict[str, Any]) -> Any:
+        recipient = str(params.get("recipient", "")).strip().lower()
+        if action != SEND_ACTION or recipient not in self.allowed_recipients:
+            raise ValueError("Recipient is not allowed.")
+        self._send_mail(recipient, str(params["subject"]), str(params["text"]))
+        return {"sent": True}
 
 
 def cbr_rates_connector(fetch_xml: Callable[[str], bytes]) -> CallableConnector:
