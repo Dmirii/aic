@@ -137,7 +137,7 @@ class Settings:
     yandex_disk_enabled: bool = False
     yandex_disk_login: str | None = field(default=None, repr=False)
     yandex_disk_app_password: str | None = field(default=None, repr=False)
-    mailru_max_automated_emails_per_day: int = 3
+    mailru_max_automated_emails_per_day: int = 10
     remote_max_messages_per_minute: int = 6
     telegram_voice_replies_enabled: bool = False
     telegram_startup_notice_enabled: bool = False
@@ -329,7 +329,7 @@ class Settings:
             yandex_disk_login=yandex_disk_login,
             yandex_disk_app_password=yandex_disk_app_password,
             mailru_max_automated_emails_per_day=_positive_int(
-                "AIC_MAILRU_MAX_AUTOMATED_EMAILS_PER_DAY", 3, minimum=1, maximum=20
+                "AIC_MAILRU_MAX_AUTOMATED_EMAILS_PER_DAY", 10, minimum=1, maximum=20
             ),
             remote_max_messages_per_minute=_positive_int(
                 "AIC_REMOTE_MAX_MESSAGES_PER_MINUTE", 6, minimum=1, maximum=60
