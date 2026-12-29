@@ -2808,9 +2808,16 @@ class SQLiteStore:
                             (timestamp, approval["work_item_id"]),
                         )
                     else:
+                        # Rejected plans are cancelled, not kept as drafts (owner decision 2026-12-29).
                         connection.execute(
-                            """UPDATE work_items SET status = 'draft', approved_level = 0, updated_at = ?
+                            """UPDATE work_items SET status = 'cancelled', approved_level = 0,
+                                   error_code = 'rejected_by_owner', completed_at = ?, updated_at = ?
                                WHERE id = ? AND status = 'awaiting_approval'""",
+                            (timestamp, timestamp, approval["work_item_id"]),
+                        )
+                        connection.execute(
+                            """UPDATE work_steps SET status = 'cancelled', updated_at = ?
+                               WHERE work_item_id = ? AND status NOT IN ('done', 'cancelled')""",
                             (timestamp, approval["work_item_id"]),
                         )
         return {"id": approval_id, "status": new_status}
@@ -2868,7 +2875,32 @@ class SQLiteStore:
                            WHERE work_item_id = ? AND status = 'pending'""",
                         (timestamp, work_item_id),
                     )
+                    connection.execute(
+                        """UPDATE work_steps SET status = 'cancelled', updated_at = ?
+                           WHERE work_item_id = ? AND status NOT IN ('done', 'cancelled')""",
+                        (timestamp, work_item_id),
+                    )
         return self.get_work_item(work_item_id) if cursor.rowcount else None
+
+    def retry_failed_step(self, work_item_id: str) -> bool:
+        """Put the first failed step of an active task back in the queue. Steps before it are already done."""
+
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                row = connection.execute(
+                    """SELECT s.id FROM work_steps s JOIN work_items i ON i.id = s.work_item_id
+                       WHERE s.work_item_id = ? AND s.status = 'failed' AND i.status = 'active'
+                       ORDER BY s.position LIMIT 1""",
+                    (work_item_id,),
+                ).fetchone()
+                if row is None:
+                    return False
+                connection.execute(
+                    "UPDATE work_steps SET status = 'pending', attempts = 0, retry_after = NULL, updated_at = ? WHERE id = ?",
+                    (timestamp, row["id"]),
+                )
+                return True
 
     def delete_work_item(self, work_item_id: str) -> list[str] | None:
         """Permanently delete a task with its subtasks, steps, results and approvals.

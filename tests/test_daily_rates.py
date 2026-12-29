@@ -172,7 +172,10 @@ class DailyRateTests(unittest.TestCase):
         )
         self.store.add_work_step(item["id"], "Отправить", "external.send_message", json.dumps(canonical))
         self.cycle.tick(1)
-        self.assertEqual(self.sent, [])
+        # No value is sent. The owner hears about the failed step, with the ways to decide (2026-12-29).
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("не выполнен", self.sent[0][1])
+        self.assertIn("/retry", self.sent[0][1])
         steps = self.store.get_work_item(item["id"])["steps"]
         self.assertEqual(steps[0]["status"], "failed")
         with closing(sqlite3.connect(self.store.path)) as connection:

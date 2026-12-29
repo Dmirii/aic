@@ -83,7 +83,7 @@ CommandHandler = Callable[[str, str], str]
 UNKNOWN_COMMAND_REPLY = "Такой команды нет. Список команд: /help"
 OWNER_ONLY_REPLY = "Эта команда доступна только владельцу."
 # Owner decision 2026-12-26: task control and project commands are owner-only; participants get /help, /goal, /image.
-OWNER_ONLY_COMMANDS = frozenset({"approve", "reject", "pause", "resume", "stop", "tasks", "project", "progress"})
+OWNER_ONLY_COMMANDS = frozenset({"approve", "reject", "pause", "resume", "retry", "cancel", "stop", "tasks", "project", "progress"})
 
 
 class CommandRouter:
@@ -239,6 +239,8 @@ def build_router(
             "tasks": task_command("tasks"),
             "pause": task_command("pause"),
             "resume": task_command("resume"),
+            "retry": task_command("retry"),
+            "cancel": task_command("cancel"),
             "stop": task_command("stop"),
         },
         {"project": session_command("project"), "progress": session_command("progress")},
@@ -301,6 +303,8 @@ def default_registry() -> CommandRegistry:
         ("tasks", "список открытых задач и их статус", "/tasks", "/tasks"),
         ("pause", "приостановить задачу по номеру из /tasks", "/pause <номер>", "/pause 2"),
         ("resume", "вернуть приостановленную задачу", "/resume <номер>", "/resume 2"),
+        ("retry", "повторить упавший шаг задачи по номеру из /tasks", "/retry <номер>", "/retry 2"),
+        ("cancel", "отменить задачу по номеру из /tasks; невыполненные шаги не запустятся", "/cancel <номер>", "/cancel 2"),
         ("stop", "аварийная остановка: цикл выключен, выполняющиеся задачи приостановлены", "/stop", "/stop"),
     ):
         registry.register(

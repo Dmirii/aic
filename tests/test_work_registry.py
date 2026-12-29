@@ -83,14 +83,17 @@ class WorkRegistryTests(unittest.TestCase):
         self.assertEqual(third["reason"], "budget_exhausted")
         self.assertEqual(self.store.get_work_item(item["id"])["status"], "paused")
 
-    def test_rejected_scope_returns_item_to_draft(self) -> None:
+    def test_rejected_scope_cancels_the_plan_and_its_steps(self) -> None:
+        # A rejected plan is cancelled, not kept as a draft (owner decision 2026-12-29).
         item = self._item()
         self.store.add_work_step(item["id"], "Шаг", "journal.write")
         approval = self.store.request_work_item_scope(item["id"])["pending_approvals"][0]
         self.store.decide_owner_approval(approval["id"], False)
         refreshed = self.store.get_work_item(item["id"])
-        self.assertEqual(refreshed["status"], "draft")
+        self.assertEqual(refreshed["status"], "cancelled")
+        self.assertEqual(refreshed["error_code"], "rejected_by_owner")
         self.assertEqual(refreshed["approved_level"], 0)
+        self.assertEqual([step["status"] for step in refreshed["steps"]], ["cancelled"])
 
     def test_aic_level_two_work_runs_inside_core_scope_without_per_action_prompt(self) -> None:
         item = self._item(origin="aic", requested_level=2)
