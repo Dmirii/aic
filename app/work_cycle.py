@@ -21,11 +21,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as StepTimeout
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable
 
 from .artifacts import ArtifactStore
 from .connectors import _PLACEHOLDER_RE, SEND_ACTION, SEND_ROLE, ConnectorRegistry, ConnectorUnavailable
 from .database import SQLiteStore
+from .task_files import TaskFileError, relative_label, write_task_file
 from .task_policy import EXECUTABLE_KINDS, Decision
 
 logger = logging.getLogger(__name__)
@@ -60,10 +62,13 @@ class WorkCycle:
         artifacts: ArtifactStore | None = None,
         clock: Callable[[], datetime] | None = None,
         step_timeout_seconds: float = STEP_TIMEOUT_SECONDS,
+        task_files_root: Path | None = None,
     ) -> None:
         self.store = store
         self.model = model
         self.step_timeout_seconds = float(step_timeout_seconds)
+        # The AIC folder (data/aic-files). Task files are written only inside `tasks/<task id>/` there.
+        self.task_files_root = Path(task_files_root) if task_files_root is not None else None
         # Owner's local clock: "09:00" in a schedule means 09:00 on this machine.
         self.clock = clock or (lambda: datetime.now().astimezone())
         self.connectors = connectors if connectors is not None else ConnectorRegistry()
@@ -252,6 +257,8 @@ class WorkCycle:
             return f"Сохранено в памяти задачи: {params['key']}"
         if kind == "external.send_message":
             return self._deliver(candidate, _load_params(candidate))
+        if kind == "file.write_task":
+            return self._write_file(candidate, _load_params(candidate))
         if kind == "connector.call":
             params = _load_params(candidate)
             role = self.connectors.action_role_for(params["connector_id"], params["action"])
@@ -268,6 +275,23 @@ class WorkCycle:
         payload = self.connectors.run(params["connector_id"], params["action"], params)
         self._save_output(candidate, payload)
         return self._keep_connector_result(candidate, params["connector_id"], params["action"], payload, "Чтение источника")
+
+    def _write_file(self, candidate: dict[str, Any], params: dict[str, Any]) -> str:
+        """Write a text file into this task's own folder. Placeholders read task memory and named outputs."""
+
+        if self.task_files_root is None:
+            raise ConnectorUnavailable("files_unavailable")
+        memory = self.store.get_task_memory(candidate["work_item_id"])
+        try:
+            content = _PLACEHOLDER_RE.sub(lambda m: _memory_text(memory, m.group(0)), params["content"])
+        except KeyError:
+            raise ConnectorUnavailable("memory_missing") from None
+        try:
+            path = write_task_file(self.task_files_root, candidate["work_item_id"], params["file_name"], content)
+        except TaskFileError as exc:
+            # The message is fixed and owner-safe; it says what was refused, never a full system path.
+            raise ConnectorUnavailable("file_refused") from exc
+        return f"Записан файл: {relative_label(path, self.task_files_root)}"
 
     def _deliver(self, candidate: dict[str, Any], params: dict[str, Any]) -> str:
         """Send a message to the owner; placeholders read the task memory and named outputs."""
