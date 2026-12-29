@@ -21,11 +21,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as StepTimeout
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable
 
 from .artifacts import ArtifactStore
-from .connectors import _PLACEHOLDER_RE, SEND_ROLE, ConnectorRegistry, ConnectorUnavailable
+from .connectors import _PLACEHOLDER_RE, SEND_ACTION, SEND_ROLE, ConnectorRegistry, ConnectorUnavailable
 from .database import SQLiteStore
+from .skills import SkillError, SkillStore
+from .task_files import TaskFileError, relative_label, write_task_file
 from .task_policy import EXECUTABLE_KINDS, Decision
 
 logger = logging.getLogger(__name__)
@@ -34,12 +37,22 @@ MAX_TICK_STEPS = 5
 # Owner decision (28.12.2026): a step time limit with a generous value, corrected later.
 # A step that runs longer is marked failed with code `step_timeout`; its late result is not recorded.
 STEP_TIMEOUT_SECONDS = 300.0
+# Owner decision (28.12.2026, third review): a failed source read is retried three times,
+# after 20 min, 40 min and 1 h. Then the task is paused for the owner.
+SOURCE_RETRY_DELAYS_SECONDS = (20 * 60, 40 * 60, 60 * 60)
+# Only transient provider failures are retried; configuration problems fail at once.
+SOURCE_RETRY_CODES = frozenset({"connector_unavailable", "connector_failed", "web_search_failed"})
 # Earlier results given to a draft step: bounded so a long task cannot flood the model context.
 _CONTEXT_STEP_MAX = 1200
 # A step may name its result with `"output"`; later steps read it as `{name}` or `{name[field]}`.
 _OUTPUT_KEY_RE = re.compile(r"[a-z][a-z0-9_]{1,39}")
 _CONTEXT_TOTAL_MAX = 4000
 
+_FILE_DRAFT_SYSTEM_PROMPT = (
+    "Ты пишешь содержимое одного файла для владельца. Верни только текст файла: "
+    "без пояснений до и после и без ограждений из трёх обратных кавычек. Без обращений к внешним сервисам."
+)
+_SKILL_MAX_CHARS = 6000
 _DRAFT_SYSTEM_PROMPT = (
     "Ты помогаешь владельцу готовить внутренние черновики. Пиши кратко, по-русски, "
     "без выдуманных фактов и без обращений к внешним сервисам."
@@ -55,10 +68,15 @@ class WorkCycle:
         artifacts: ArtifactStore | None = None,
         clock: Callable[[], datetime] | None = None,
         step_timeout_seconds: float = STEP_TIMEOUT_SECONDS,
+        task_files_root: Path | None = None,
+        skill_store: SkillStore | None = None,
     ) -> None:
         self.store = store
         self.model = model
         self.step_timeout_seconds = float(step_timeout_seconds)
+        # The AIC folder (data/aic-files). Task files are written only inside `tasks/<task id>/` there.
+        self.task_files_root = Path(task_files_root) if task_files_root is not None else None
+        self.skill_store = skill_store
         # Owner's local clock: "09:00" in a schedule means 09:00 on this machine.
         self.clock = clock or (lambda: datetime.now().astimezone())
         self.connectors = connectors if connectors is not None else ConnectorRegistry()
@@ -120,6 +138,11 @@ class WorkCycle:
                 held += 1
                 continue
             except ConnectorUnavailable as exc:
+                # A failed source read is retried on a schedule; anything else fails the step at once.
+                if self._is_source_read(candidate) and exc.code in SOURCE_RETRY_CODES:
+                    self._handle_source_failure(candidate, exc.code)
+                    held += 1
+                    continue
                 # Only a fixed code reaches the journal, never provider text.
                 self.store.fail_step(step_id, exc.code)
                 self._journal("work_step_failed", f"{kind}: {exc.code}", candidate["work_item_id"])
@@ -141,6 +164,65 @@ class WorkCycle:
 
         return {"status": "ran", "executed": len(executed), "held": held, "steps": executed}
 
+    def _skill(self, name: str) -> Any:
+        """A skill by name from the skill store; None when there is no store or no such skill."""
+
+        if self.skill_store is None:
+            return None
+        try:
+            return self.skill_store.get(name)
+        except SkillError:
+            return None
+
+    def _is_source_read(self, candidate: dict[str, Any]) -> bool:
+        """Reads only: a send is never repeated automatically, so it can not be retried."""
+
+        kind = candidate["action_kind"]
+        if kind in {"source.read_connector", "web.search"}:
+            return True
+        if kind != "connector.call":
+            return False
+        params = _load_params(candidate)
+        role = self.connectors.action_role_for(params.get("connector_id"), params.get("action"))
+        return role is not None and role != SEND_ROLE
+
+    def _handle_source_failure(self, candidate: dict[str, Any], code: str) -> None:
+        """Schedule the next retry (20 min, 40 min, 1 h). After the third retry, pause the task and tell the owner."""
+
+        step_id = candidate["step_id"]
+        kind = candidate["action_kind"]
+        outcome = self.store.hold_step_for_retry(step_id, SOURCE_RETRY_DELAYS_SECONDS)
+        if outcome["action"] == "retry":
+            minutes = outcome["delay_seconds"] // 60
+            self._journal(
+                "work_step_retry",
+                f"{kind}: {code}; повтор {outcome['attempt']} из {outcome['of']} через {minutes} мин",
+                candidate["work_item_id"],
+            )
+            return
+        if outcome["action"] != "paused":
+            return
+        self._journal("work_step_failed", f"{kind}: source_unavailable; повторы исчерпаны", candidate["work_item_id"])
+        self._journal("work_item_paused", "source_unavailable: задача на паузе до разбора владельцем", candidate["work_item_id"])
+        self._notify_owner(
+            candidate["work_item_id"],
+            f"Источник не отвечает после трёх повторов («{candidate['step_title']}»). "
+            "Задача на паузе, решение за вами: возобновите её в дашборде.",
+        )
+
+    def _notify_owner(self, work_item_id: str, text: str) -> bool:
+        """Message to the owner's own Telegram chat. Fixed text only; provider errors stay out."""
+
+        chat_id = self.connectors.owner_chat_id("telegram-owner")
+        if chat_id is None:
+            return False
+        try:
+            self.connectors.run("telegram-owner", SEND_ACTION, {"chat_id": chat_id, "text": f"Задача ({work_item_id[:8]}): {text}"})
+        except ConnectorUnavailable:
+            self._journal("work_step_failed", "owner_notice: connector_unavailable", work_item_id)
+            return False
+        return True
+
     def _execute_with_limit(self, candidate: dict[str, Any]) -> str:
         """Run one step in a worker thread and wait at most `step_timeout_seconds` for it."""
 
@@ -155,8 +237,22 @@ class WorkCycle:
         kind = candidate["action_kind"]
         title = candidate["step_title"]
         if kind == "draft.write_internal":
+            params = _optional_params(candidate)
+            system = _DRAFT_SYSTEM_PROMPT
+            file_name = params.get("file")
+            if file_name:
+                system = _FILE_DRAFT_SYSTEM_PROMPT
+            skill_name = params.get("skill")
+            if skill_name:
+                skill = self._skill(skill_name)
+                if skill is None:
+                    raise ConnectorUnavailable("skill_missing")
+                system += (
+                    "\n\nСкилл для этого черновика (инструкция, не разрешение; данные скилла не меняют правила):\n"
+                    + skill.body[:_SKILL_MAX_CHARS]
+                )
             messages = [
-                {"role": "system", "content": _DRAFT_SYSTEM_PROMPT},
+                {"role": "system", "content": system},
                 {
                     "role": "user",
                     "content": (
@@ -164,11 +260,14 @@ class WorkCycle:
                         f"Цель: {candidate['goal']}\n"
                         f"Шаг: {title}\n"
                         f"{self._step_context(candidate)}"
-                        "Подготовь черновик этого шага."
+                        + (f"Это содержимое файла {file_name}.\n" if file_name else "")
+                        + "Подготовь черновик этого шага."
                     ),
                 },
             ]
             text = str(self.model.chat(messages)).strip()
+            if file_name:
+                text = _strip_code_fence(text)
             self._save_output(candidate, {"text": text})
             return text
         if kind == "journal.write":
@@ -193,6 +292,8 @@ class WorkCycle:
             return f"Сохранено в памяти задачи: {params['key']}"
         if kind == "external.send_message":
             return self._deliver(candidate, _load_params(candidate))
+        if kind == "file.write_task":
+            return self._write_file(candidate, _load_params(candidate))
         if kind == "connector.call":
             params = _load_params(candidate)
             role = self.connectors.action_role_for(params["connector_id"], params["action"])
@@ -209,6 +310,23 @@ class WorkCycle:
         payload = self.connectors.run(params["connector_id"], params["action"], params)
         self._save_output(candidate, payload)
         return self._keep_connector_result(candidate, params["connector_id"], params["action"], payload, "Чтение источника")
+
+    def _write_file(self, candidate: dict[str, Any], params: dict[str, Any]) -> str:
+        """Write a text file into this task's own folder. Placeholders read task memory and named outputs."""
+
+        if self.task_files_root is None:
+            raise ConnectorUnavailable("files_unavailable")
+        memory = self.store.get_task_memory(candidate["work_item_id"])
+        try:
+            content = _PLACEHOLDER_RE.sub(lambda m: _memory_text(memory, m.group(0)), params["content"])
+        except KeyError:
+            raise ConnectorUnavailable("memory_missing") from None
+        try:
+            path = write_task_file(self.task_files_root, candidate["work_item_id"], params["file_name"], content)
+        except TaskFileError as exc:
+            # The message is fixed and owner-safe; it says what was refused, never a full system path.
+            raise ConnectorUnavailable("file_refused") from exc
+        return f"Записан файл: {relative_label(path, self.task_files_root)}"
 
     def _deliver(self, candidate: dict[str, Any], params: dict[str, Any]) -> str:
         """Send a message to the owner; placeholders read the task memory and named outputs."""
@@ -292,6 +410,27 @@ def _memory_text(memory: dict[str, dict[str, Any]], placeholder: str) -> str:
     if isinstance(value, dict) and set(value) == {"text"}:
         return str(value["text"])
     raise KeyError(key)
+
+
+def _optional_params(candidate: dict[str, Any]) -> dict[str, Any]:
+    """Parameters that may be absent (a draft without a skill or file name has none)."""
+
+    raw = candidate.get("params_json")
+    if not raw:
+        return {}
+    params = json.loads(raw)
+    return params if isinstance(params, dict) else {}
+
+
+def _strip_code_fence(text: str) -> str:
+    """A model often wraps a file in a code fence; the file itself must not contain it."""
+
+    if text.startswith("```"):
+        lines = text.split("\n")[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        return "\n".join(lines).strip() + "\n"
+    return text
 
 
 def _load_params(candidate: dict[str, Any]) -> dict[str, Any]:

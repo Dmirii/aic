@@ -56,6 +56,7 @@ from .retention import RetentionPlan
 from .search_provider import SearchProvider, SearXNGSearchProvider
 from .settings import Settings
 from .skills import SkillError, SkillStore
+from .task_files import TaskFileError, task_folder
 from .status import public_status, ui_connector_visibility
 from .task_runner import TaskRunner
 from .web_fetch import SafeHTTPSFetcher
@@ -402,6 +403,7 @@ def create_app(
     search_provider: SearchProvider | None = None,
     page_fetcher: PageFetcher | None = None,
     yandex_access: YandexDataAccess | None = None,
+    skill_store: SkillStore | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or SQLiteStore(settings.database_path)
@@ -429,7 +431,7 @@ def create_app(
         if search_provider is not None or page_fetcher is not None:
             raise ValueError("A search provider or fetcher cannot be injected while web search is disabled.")
         research_workflow = None
-    orchestrator = Orchestrator(settings, store, model_provider, research_workflow=research_workflow)
+    orchestrator = Orchestrator(settings, store, model_provider, research_workflow=research_workflow, skill_store=skill_store)
     task_runner = TaskRunner(store, orchestrator.scheduler)
     image_search = None
     if search_provider is not None and getattr(search_provider, "provider_id", None) == "searxng":
@@ -513,6 +515,8 @@ def create_app(
         model_provider,
         connectors=connector_registry,
         artifacts=artifact_store,
+        task_files_root=settings.local_files_root,
+        skill_store=SkillStore(),
     )
     work_cycle_runner = WorkCycleRunner(
         work_cycle,
@@ -1040,6 +1044,32 @@ def create_app(
             label = Path(saved_path).name or "selected folder"
             roots.append(local_file_root_entry(str(item["id"]), saved_path, label, False))
         return {"roots": roots}
+
+    @app.get("/v1/task-folders")
+    def list_task_folders() -> dict[str, Any]:
+        """Task folders in the AIC folder. The list shows title and id; the disk path is only for the details."""
+
+        folders = []
+        for item in store.list_work_items(limit=200):
+            try:
+                folder = task_folder(settings.local_files_root, item["id"])
+            except TaskFileError:
+                continue
+            if not folder.is_dir() or folder.is_symlink():
+                continue
+            names = sorted(
+                p.name for p in folder.iterdir() if p.is_file() and not p.is_symlink() and not p.name.startswith(".")
+            )
+            folders.append(
+                {
+                    "work_item_id": item["id"],
+                    "short_id": item["id"][:8],
+                    "title": item["title"],
+                    "files": names,
+                    "path": f"data/aic-files/tasks/{item['id']}",
+                }
+            )
+        return {"folders": folders}
 
     @app.post("/v1/local-files/roots/pick")
     def pick_local_file_root() -> dict[str, Any]:
@@ -1799,4 +1829,5 @@ def create_app(
     return app
 
 
-app = create_app()
+# The running application enables skills in chat; tests create apps without automatic skill choice.
+app = create_app(skill_store=SkillStore())

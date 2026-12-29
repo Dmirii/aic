@@ -41,6 +41,7 @@ class PermissionMatrixTests(unittest.TestCase):
                 "connector.call",
                 "memory.task_write",
                 "external.send_message",
+                "file.write_task",
             },
         )
 

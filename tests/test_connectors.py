@@ -215,16 +215,17 @@ class WorkCycleConnectorTests(unittest.TestCase):
         self.cycle.tick(3)
         self.assertEqual(len(calls), 1)
 
-    def test_c4_failing_connector_blocks_step_and_journals_only_a_code(self) -> None:
+    def test_c4_failing_connector_schedules_retry_and_journals_only_a_code(self) -> None:
         self.registry._connectors.clear()
         self.registry.register(_failing_web("web-b"))
         _, step_id = self._item_with_search()
         result = self.cycle.tick(1)
         self.assertEqual(result["held"], 1)
-        outcome = self.store.get_step_result(step_id)
-        self.assertEqual((outcome["status"], outcome["summary"]), ("failed", "web_search_failed"))
+        # A failed search is a source failure: scheduled for retry, not failed (owner decision 28.12.2026).
+        self.assertIsNone(self.store.get_step_result(step_id))
         journal = self._journal()
         self.assertIn("web_search_failed", journal)
+        self.assertIn("повтор 1 из 3", journal)
         self.assertNotIn(SECRET, journal)
 
     def test_c7_expired_artifacts_are_deleted_and_marked_on_tick(self) -> None:

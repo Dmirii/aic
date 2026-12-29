@@ -48,6 +48,7 @@
 | Курс ЦБ РФ и память задачи | только доверенный источник ЦБ РФ; факт сохраняется в памяти задачи | — | нет | `tests/test_daily_rates.py::test_d2_chain_runs_at_schedule_time_not_before` |
 | Отправка в Telegram | только ID из списка разрешённых владельца; шаблон с `{ключ[поле]}` и без других форм | — | по уровню задачи | `tests/test_daily_rates.py::test_d5_recipient_and_template_rules` |
 | Артефакты коннекторов | файлы владельца в `data/connector-artifacts` (не в `aic-files`), удаляются через 30 дней | — | нет | `tests/test_connectors.py::test_c7_expired_artifacts_are_deleted_and_marked_on_tick` |
+| Файлы задачи | шаг `file.write_task` пишет только текстовый файл в `data/aic-files/tasks/<id задачи>/`; путь и ссылки проверяются, файлы не исполняются | нет | нет | `tests/test_task_files.py::test_file_lands_in_the_task_folder`; `tests/test_task_files.py::test_task_id_cannot_point_outside_the_folder`; `tests/test_task_files.py::test_symbolic_link_on_the_way_is_refused` |
 | Изменения самого AIC | только предложение владельцу, без выполнения | — | да | `tests/test_work_cycle.py::test_e4_self_change_is_proposed_not_executed` |
 | Внешние сообщения и публикации в рамках одобренного уровня | без поштучного подтверждения (решение владельца 2026-12-22) | — | по уровню задачи | `tests/test_work_registry.py::test_external_send_runs_inside_approved_scope` |
 | Траты | в рамках одобренного уровня; обработчика расходов нет, цикл их не выполняет | — | отдельное решение владельца | `tests/test_work_registry.py::test_external_send_runs_inside_approved_scope` |

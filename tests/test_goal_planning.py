@@ -11,7 +11,7 @@ from app.connectors import ConnectorRegistry, TelegramOwnerConnector, cbr_rates_
 from app.database import SQLiteStore
 from app.goal_planner import plan_goal
 from app.goal_service import submit_goal
-from tests.template_fixtures import PlanningModel, course_model, fixture_templates
+from tests.template_fixtures import PlanningModel, scheduled_model, fixture_templates
 from app.task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 
 OWNER_CHAT = 111
@@ -132,7 +132,7 @@ class GoalServiceTests(unittest.TestCase):
             registry or _registry(),
             self.templates,
             goal,
-            model=model if model is not None else course_model(),
+            model=model if model is not None else scheduled_model(),
             gap_limit=gap_limit,
         )
 

@@ -14,6 +14,7 @@ from app.settings import Settings
 from app.task_policy import is_known_action
 
 USER_KINDS = {
+    "file.write_task",
     "web.search",
     "source.read_connector",
     "memory.task_write",
@@ -38,6 +39,8 @@ class StepKindCatalogTests(unittest.TestCase):
     def test_s2_fields_cover_what_validation_requires(self) -> None:
         required = {
             "web.search": {"query"},
+            "file.write_task": {"file_name", "content"},
+            "draft.write_internal": set(),
             "source.read_connector": {"connector_id", "action"},
             "memory.task_write": {"key", "connector_id", "action"},
             "external.send_message": {"connector_id", "action", "chat_id", "template"},

@@ -39,6 +39,9 @@ ACTION_RULES: dict[str, ActionRule] = {
     "journal.write": ActionRule(TaskLevel.DRAFT, summary="Append to the local journal"),
     "memory.propose": ActionRule(TaskLevel.DRAFT, summary="Propose unverified memory candidates"),
     "memory.task_write": ActionRule(TaskLevel.DRAFT, summary="Save a verified fact in this task's memory"),
+    "file.write_task": ActionRule(
+        TaskLevel.CONFIRMED_ACTION, summary="Write a text file only inside this task's folder in the AIC folder"
+    ),
     "source.read_connector": ActionRule(
         TaskLevel.CONFIRMED_ACTION, summary="Read an approved read-only connector; raw result kept 30 days"
     ),
@@ -73,6 +76,7 @@ EXECUTABLE_KINDS: frozenset[str] = frozenset(
         "source.read_connector",
         "external.send_message",
         "connector.call",
+        "file.write_task",
     }
 )
 

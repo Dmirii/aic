@@ -57,13 +57,14 @@ class PlanningModel:
         pass
 
 
-# The model's answer for the USD/RUB goal through the shared path (read → draft → send).
-COURSE_CHOICE = {
-    "template": "read_prepare_send",
+# The model's answer for a scheduled goal: the generic template, a time and a topic.
+# No template in the shipped set reads a named source (owner decision 28.12.2026: no per-service shape).
+SCHEDULED_CHOICE = {
+    "template": "find_prepare_send",
     "time": "09:00",
     "weekdays": None,
-    "topic": None,
-    "source": {"connector_id": "cbr-rates", "action": "rate", "params": {"currency": "USD"}},
+    "topic": "курс USD/RUB",
+    "source": None,
 }
 
 
@@ -81,8 +82,8 @@ class QuoteDrafter:
         pass
 
 
-def course_model() -> "PlanningModel":
-    """Planning answers the USD/RUB choice; drafting reads the rate from the task's data."""
+def scheduled_model() -> "PlanningModel":
+    """Planning answers the scheduled choice; drafting writes a short text."""
 
-    return PlanningModel(COURSE_CHOICE, inner=QuoteDrafter())
+    return PlanningModel(SCHEDULED_CHOICE, inner=QuoteDrafter())
 

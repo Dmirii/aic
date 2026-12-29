@@ -17,7 +17,7 @@ from .channels import Channel
 from .model_provider import validate_model_name
 
 
-_SCHEMA_VERSION = 12
+_SCHEMA_VERSION = 13
 _FTS_TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 _CREDENTIAL_KEY_RE = re.compile(
     r"(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
@@ -268,6 +268,8 @@ CREATE TABLE IF NOT EXISTS work_steps (
     ),
     result_text TEXT,
     executed_at TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    retry_after TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     UNIQUE (work_item_id, position)
@@ -551,6 +553,13 @@ class SQLiteStore:
         ).fetchone()
         if table_sql is not None and "'running'" not in str(table_sql["sql"]):
             SQLiteStore._rebuild_work_steps(connection)
+        # v13: retry bookkeeping for source reads. Added after any rebuild so it survives it.
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(work_steps)").fetchall()}
+        with connection:
+            if "attempts" not in columns:
+                connection.execute("ALTER TABLE work_steps ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
+            if "retry_after" not in columns:
+                connection.execute("ALTER TABLE work_steps ADD COLUMN retry_after TEXT")
 
     @staticmethod
     def _rebuild_work_steps(connection: sqlite3.Connection) -> None:
@@ -2838,6 +2847,14 @@ class SQLiteStore:
         timestamp = _now()
         with self._connection() as connection:
             with connection:
+                if action == "resume":
+                    # A task paused after exhausted source retries gets a fresh series of retries.
+                    connection.execute(
+                        """UPDATE work_steps SET attempts = 0, updated_at = ?
+                           WHERE work_item_id = ? AND status = 'authorized' AND attempts > 0
+                             AND EXISTS (SELECT 1 FROM work_items WHERE id = ? AND error_code = 'source_unavailable')""",
+                        (timestamp, work_item_id, work_item_id),
+                    )
                 cursor = connection.execute(
                     f"""UPDATE work_items SET status = ?, updated_at = ?,
                             completed_at = CASE WHEN ? IN ('completed', 'cancelled') THEN ? ELSE completed_at END,
@@ -3088,9 +3105,10 @@ class SQLiteStore:
                                WHERE a.step_id = s.id AND a.kind = 'action' AND a.status = 'approved')))
                       AND (s.action_kind IN ({kind_marks}) OR s.action_kind LIKE 'self.%')
                       AND s.id NOT IN ({skip_marks})
+                      AND (s.retry_after IS NULL OR s.retry_after <= ?)
                       {schedule_clause}
                     ORDER BY i.priority DESC, i.created_at, s.position LIMIT 1""",
-                (*kinds, *skip, *schedule_args),
+                (*kinds, *skip, _now(), *schedule_args),
             ).fetchone()
         return dict(row) if row else None
 
@@ -3118,6 +3136,49 @@ class SQLiteStore:
                        VALUES (?, 'ok', ?, NULL, ?)""",
                     (step_id, summary[:500], timestamp),
                 )
+
+    def hold_step_for_retry(self, step_id: str, retry_delays_seconds: tuple[int, ...]) -> dict[str, Any]:
+        """After a failed source read: schedule the next attempt, or pause the task for the owner.
+
+        Each retry waits its own delay. When every retry is used up, the step is held (not failed)
+        and the task is paused with `source_unavailable`; resuming it gives the step a fresh series.
+        """
+
+        timestamp = _now()
+        now = datetime.now(timezone.utc)
+        with self._connection() as connection:
+            with connection:
+                row = connection.execute(
+                    "SELECT attempts, work_item_id FROM work_steps WHERE id = ? AND status = 'running'",
+                    (step_id,),
+                ).fetchone()
+                if row is None:
+                    return {"action": "none"}
+                attempts = int(row["attempts"])
+                work_item_id = row["work_item_id"]
+                if attempts < len(retry_delays_seconds):
+                    retry_after = (now + timedelta(seconds=retry_delays_seconds[attempts])).isoformat(timespec="seconds")
+                    connection.execute(
+                        "UPDATE work_steps SET status = 'authorized', attempts = ?, retry_after = ?, updated_at = ? WHERE id = ?",
+                        (attempts + 1, retry_after, timestamp, step_id),
+                    )
+                    return {
+                        "action": "retry",
+                        "work_item_id": work_item_id,
+                        "attempt": attempts + 1,
+                        "of": len(retry_delays_seconds),
+                        "delay_seconds": retry_delays_seconds[attempts],
+                    }
+                connection.execute(
+                    "UPDATE work_steps SET status = 'authorized', retry_after = NULL, updated_at = ? WHERE id = ?",
+                    (timestamp, step_id),
+                )
+                paused = connection.execute(
+                    """UPDATE work_items SET status = 'paused', error_code = 'source_unavailable', updated_at = ?
+                       WHERE id = ? AND status = 'active'""",
+                    (timestamp, work_item_id),
+                ).rowcount
+                return {"action": "paused" if paused else "held", "work_item_id": work_item_id}
 
     def fail_step(self, step_id: str, summary: str) -> None:
         timestamp = _now()
