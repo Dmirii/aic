@@ -105,8 +105,9 @@ class DashboardDomTests(unittest.TestCase):
             "Долгосрочная память / файлы",
             "ТЕКУЩИЕ ПОДКЛЮЧЕНИЯ",
             "ЛОКАЛЬНЫЕ МОДЕЛИ",
-            "В ПЛАНАХ · НЕ ПОДКЛЮЧЕНО",
+            "ПЛАНЫ И ЧАСТИЧНО ГОТОВО",
             "Навыки агента",
+            "ГОТОВО · БЕЗ ЗАПУСКА",
             "Клиент и сервер MCP",
             "Глобальный координатор",
         ):
@@ -114,7 +115,7 @@ class DashboardDomTests(unittest.TestCase):
                 self.assertIn(marker, page)
         self.assertNotIn("DEMO / VISUAL PROTOTYPE", page)
         self.assertEqual(page.count('class="node-icon" transform='), 14)
-        self.assertEqual(page.count('data-architecture-status="PLANNED"'), 7)
+        self.assertEqual(page.count('data-architecture-status="PLANNED"'), 6)  # skills node is built, not planned
         result = subprocess.run(
             ["node", "tests/dashboard_architecture_harness.js"],
             cwd=PROJECT_ROOT,
