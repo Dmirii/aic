@@ -1,0 +1,46 @@
+{
+  "id": "build_site",
+  "title": "Собрать простой сайт в папке задачи",
+  "keywords": [
+    "сайт",
+    "страниц",
+    "лендинг",
+    "веб-страниц"
+  ],
+  "steps": [
+    {
+      "title": "Подготовить главную страницу (index.html)",
+      "action_kind": "draft.write_internal",
+      "params": {
+        "output": "index_page",
+        "skill": "web-developer",
+        "file": "index.html"
+      }
+    },
+    {
+      "title": "Записать index.html в папку задачи",
+      "action_kind": "file.write_task",
+      "params": {
+        "file_name": "index.html",
+        "content": "{index_page[text]}"
+      }
+    },
+    {
+      "title": "Подготовить стили (style.css)",
+      "action_kind": "draft.write_internal",
+      "params": {
+        "output": "style_css",
+        "skill": "web-developer",
+        "file": "style.css"
+      }
+    },
+    {
+      "title": "Записать style.css в папку задачи",
+      "action_kind": "file.write_task",
+      "params": {
+        "file_name": "style.css",
+        "content": "{style_css[text]}"
+      }
+    }
+  ]
+}

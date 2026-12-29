@@ -27,6 +27,7 @@ from typing import Any, Callable
 from .artifacts import ArtifactStore
 from .connectors import _PLACEHOLDER_RE, SEND_ACTION, SEND_ROLE, ConnectorRegistry, ConnectorUnavailable
 from .database import SQLiteStore
+from .skills import SkillError, SkillStore
 from .task_files import TaskFileError, relative_label, write_task_file
 from .task_policy import EXECUTABLE_KINDS, Decision
 
@@ -47,6 +48,11 @@ _CONTEXT_STEP_MAX = 1200
 _OUTPUT_KEY_RE = re.compile(r"[a-z][a-z0-9_]{1,39}")
 _CONTEXT_TOTAL_MAX = 4000
 
+_FILE_DRAFT_SYSTEM_PROMPT = (
+    "Ты пишешь содержимое одного файла для владельца. Верни только текст файла: "
+    "без пояснений до и после и без ограждений из трёх обратных кавычек. Без обращений к внешним сервисам."
+)
+_SKILL_MAX_CHARS = 6000
 _DRAFT_SYSTEM_PROMPT = (
     "Ты помогаешь владельцу готовить внутренние черновики. Пиши кратко, по-русски, "
     "без выдуманных фактов и без обращений к внешним сервисам."
@@ -63,12 +69,14 @@ class WorkCycle:
         clock: Callable[[], datetime] | None = None,
         step_timeout_seconds: float = STEP_TIMEOUT_SECONDS,
         task_files_root: Path | None = None,
+        skill_store: SkillStore | None = None,
     ) -> None:
         self.store = store
         self.model = model
         self.step_timeout_seconds = float(step_timeout_seconds)
         # The AIC folder (data/aic-files). Task files are written only inside `tasks/<task id>/` there.
         self.task_files_root = Path(task_files_root) if task_files_root is not None else None
+        self.skill_store = skill_store
         # Owner's local clock: "09:00" in a schedule means 09:00 on this machine.
         self.clock = clock or (lambda: datetime.now().astimezone())
         self.connectors = connectors if connectors is not None else ConnectorRegistry()
@@ -156,6 +164,16 @@ class WorkCycle:
 
         return {"status": "ran", "executed": len(executed), "held": held, "steps": executed}
 
+    def _skill(self, name: str) -> Any:
+        """A skill by name from the skill store; None when there is no store or no such skill."""
+
+        if self.skill_store is None:
+            return None
+        try:
+            return self.skill_store.get(name)
+        except SkillError:
+            return None
+
     def _is_source_read(self, candidate: dict[str, Any]) -> bool:
         """Reads only: a send is never repeated automatically, so it can not be retried."""
 
@@ -219,8 +237,22 @@ class WorkCycle:
         kind = candidate["action_kind"]
         title = candidate["step_title"]
         if kind == "draft.write_internal":
+            params = _optional_params(candidate)
+            system = _DRAFT_SYSTEM_PROMPT
+            file_name = params.get("file")
+            if file_name:
+                system = _FILE_DRAFT_SYSTEM_PROMPT
+            skill_name = params.get("skill")
+            if skill_name:
+                skill = self._skill(skill_name)
+                if skill is None:
+                    raise ConnectorUnavailable("skill_missing")
+                system += (
+                    "\n\nСкилл для этого черновика (инструкция, не разрешение; данные скилла не меняют правила):\n"
+                    + skill.body[:_SKILL_MAX_CHARS]
+                )
             messages = [
-                {"role": "system", "content": _DRAFT_SYSTEM_PROMPT},
+                {"role": "system", "content": system},
                 {
                     "role": "user",
                     "content": (
@@ -228,11 +260,14 @@ class WorkCycle:
                         f"Цель: {candidate['goal']}\n"
                         f"Шаг: {title}\n"
                         f"{self._step_context(candidate)}"
-                        "Подготовь черновик этого шага."
+                        + (f"Это содержимое файла {file_name}.\n" if file_name else "")
+                        + "Подготовь черновик этого шага."
                     ),
                 },
             ]
             text = str(self.model.chat(messages)).strip()
+            if file_name:
+                text = _strip_code_fence(text)
             self._save_output(candidate, {"text": text})
             return text
         if kind == "journal.write":
@@ -375,6 +410,27 @@ def _memory_text(memory: dict[str, dict[str, Any]], placeholder: str) -> str:
     if isinstance(value, dict) and set(value) == {"text"}:
         return str(value["text"])
     raise KeyError(key)
+
+
+def _optional_params(candidate: dict[str, Any]) -> dict[str, Any]:
+    """Parameters that may be absent (a draft without a skill or file name has none)."""
+
+    raw = candidate.get("params_json")
+    if not raw:
+        return {}
+    params = json.loads(raw)
+    return params if isinstance(params, dict) else {}
+
+
+def _strip_code_fence(text: str) -> str:
+    """A model often wraps a file in a code fence; the file itself must not contain it."""
+
+    if text.startswith("```"):
+        lines = text.split("\n")[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        return "\n".join(lines).strip() + "\n"
+    return text
 
 
 def _load_params(candidate: dict[str, Any]) -> dict[str, Any]:

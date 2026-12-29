@@ -515,6 +515,7 @@ def create_app(
         connectors=connector_registry,
         artifacts=artifact_store,
         task_files_root=settings.local_files_root,
+        skill_store=SkillStore(),
     )
     work_cycle_runner = WorkCycleRunner(
         work_cycle,

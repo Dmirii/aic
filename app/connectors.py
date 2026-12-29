@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 from xml.etree import ElementTree
 
+from .skills import NAME_RE as SKILL_NAME_RE
 from .task_files import MAX_TASK_FILE_BYTES, check_content, check_file_name
 from .search_provider import SearchRequest
 
@@ -47,6 +48,7 @@ STEP_KINDS_WITH_PARAMS = frozenset(
         "memory.task_write",
         "connector.call",
         "file.write_task",
+        "draft.write_internal",
     }
 )
 # A step that produces a result may name it; later steps read it as {name} or {name[field]}.
@@ -252,6 +254,17 @@ class ConnectorRegistry:
                 ],
             },
             {
+                "kind": "draft.write_internal",
+                "title": "Подготовить черновик",
+                "hint": "Модель пишет внутренний черновик. С именем файла черновик становится текстом этого файла; скилл — инструкция для черновика.",
+                "available": True,
+                "reason": None,
+                "fields": [
+                    {"name": "skill", "label": "Скилл (необязательно)", "type": "text", "required": False, "max_length": 64},
+                    {"name": "file", "label": "Файл (необязательно)", "type": "text", "required": False, "max_length": 64},
+                ],
+            },
+            {
                 "kind": "file.write_task",
                 "title": "Записать файл задачи",
                 "hint": "Пишет текстовый файл только в папку этой задачи в data/aic-files.",
@@ -358,6 +371,8 @@ class ConnectorRegistry:
             else:
                 canonical = self._check_step_params("source.read_connector", params)
             return {**(canonical or {}), "role": role}
+        if action_kind == "draft.write_internal" and params is None:
+            return None  # a plain draft needs no parameters
         if action_kind not in STEP_KINDS_WITH_PARAMS:
             if params:
                 raise ValueError("This action does not accept parameters.")
@@ -367,6 +382,20 @@ class ConnectorRegistry:
         if action_kind == "web.search":
             query = _text_param(params, "query", MAX_QUERY_CHARS)
             return {"query": query, "max_results": _int_param(params, "max_results", 1, MAX_WEB_RESULTS, 5)}
+        if action_kind == "draft.write_internal":
+            # Optional: a skill name (instruction for the draft) and a file name (the draft becomes that file's text).
+            canonical: dict[str, Any] = {}
+            if "skill" in params:
+                skill = params["skill"]
+                if not isinstance(skill, str) or not SKILL_NAME_RE.fullmatch(skill):
+                    raise ValueError("Skill name must be a short lowercase identifier.")
+                canonical["skill"] = skill
+            if "file" in params:
+                canonical["file"] = check_file_name(params["file"])
+            unknown = set(params) - {"skill", "file", "output"}
+            if unknown:
+                raise ValueError("This action does not accept these parameters.")
+            return canonical
         if action_kind == "file.write_task":
             # Only a plain file name and text content; the folder is always this task's own (see app/task_files.py).
             file_name = check_file_name(params.get("file_name"))

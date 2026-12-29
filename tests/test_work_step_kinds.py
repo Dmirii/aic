@@ -40,6 +40,7 @@ class StepKindCatalogTests(unittest.TestCase):
         required = {
             "web.search": {"query"},
             "file.write_task": {"file_name", "content"},
+            "draft.write_internal": set(),
             "source.read_connector": {"connector_id", "action"},
             "memory.task_write": {"key", "connector_id", "action"},
             "external.send_message": {"connector_id", "action", "chat_id", "template"},
