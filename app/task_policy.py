@@ -48,6 +48,10 @@ ACTION_RULES: dict[str, ActionRule] = {
     "external.send_message": ActionRule(
         TaskLevel.CONFIRMED_ACTION, summary="Send to an allowlisted recipient through a channel connector"
     ),
+    "connector.call": ActionRule(
+        TaskLevel.CONFIRMED_ACTION,
+        summary="Any registered connector action: reads and searches run inside the approved scope; sends need approval",
+    ),
     "external.publish": ActionRule(
         TaskLevel.CONFIRMED_ACTION, summary="Publish content within approved scope"
     ),
@@ -68,6 +72,7 @@ EXECUTABLE_KINDS: frozenset[str] = frozenset(
         "web.search",
         "source.read_connector",
         "external.send_message",
+        "connector.call",
     }
 )
 
@@ -92,6 +97,7 @@ def decide(
     approved_level: int,
     action_approved: bool = False,
     owner_self_send: bool = False,
+    role: str | None = None,
 ) -> Decision:
     """Return the policy decision for one planned step.
 
@@ -99,6 +105,8 @@ def decide(
     ``action_approved`` is true only for a one-time owner approval of this step.
     ``owner_self_send`` is true for a message to the owner's own Telegram account while
     the owner setting allows it; such a message needs only draft-level task scope.
+    ``role`` is the declared role of a connector.call step. Reads and searches run inside
+    the approved scope; a send, or a step with no known role, needs one-time approval.
     """
 
     if kind in SELF_CHANGE_KINDS:
@@ -109,10 +117,17 @@ def decide(
     if approved_level <= 0:
         return Decision.OWNER_APPROVAL  # the task scope itself is not approved yet
     min_level = rule.min_level
-    if kind == "external.send_message" and owner_self_send:
+    needs_approval = rule.per_action_approval
+    if kind == "connector.call":
+        needs_approval = role not in ("read", "search")
+    # The owner's self-send setting covers both message steps: the legacy send step and the
+    # connector.call send step (role "send") that the shared task path uses.
+    to_self = owner_self_send and (kind == "external.send_message" or (kind == "connector.call" and role == "send"))
+    if to_self:
         min_level = TaskLevel.DRAFT
+        needs_approval = False
     if approved_level < min_level:
         return Decision.DENY  # the task was approved for a lower level
-    if rule.per_action_approval and not action_approved:
+    if needs_approval and not action_approved:
         return Decision.OWNER_APPROVAL
     return Decision.ALLOW

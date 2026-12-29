@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from app.api import create_app
 from app.database import SQLiteStore
 from app.settings import Settings
+from tests.template_fixtures import course_model
 from tests.test_daily_rates import CBR_XML
 
 TOKEN = "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdef"
@@ -69,7 +70,7 @@ class GoalChatCycleTests(unittest.TestCase):
 
         store = SQLiteStore(self.db)
         store.initialize()
-        app = create_app(self._settings(telegram=telegram), store, _Model())
+        app = create_app(self._settings(telegram=telegram), store, course_model())
         # Clock is the only thing swapped: the cycle, the policy and the API are real.
         app.state.work_cycle.clock = lambda: self.now
         client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))

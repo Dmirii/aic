@@ -2941,11 +2941,19 @@ class SQLiteStore:
             (step_id,),
         ).fetchone()
         owner_self_send = bool(self_send_enabled) and _is_owner_self_send(step)
+        step_role = None
+        if step["action_kind"] == "connector.call":
+            try:
+                stored = json.loads(step["params_json"] or "{}")
+                step_role = stored.get("role") if isinstance(stored, dict) else None
+            except (TypeError, ValueError):
+                step_role = None
         decision = decide(
             step["action_kind"],
             item["approved_level"],
             approved is not None,
             owner_self_send=owner_self_send,
+            role=step_role,
         )
         reason = "outside_policy"
         # Spending needs an owner-set money budget for the task; the default is 0.

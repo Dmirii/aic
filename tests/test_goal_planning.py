@@ -11,6 +11,7 @@ from app.connectors import ConnectorRegistry, TelegramOwnerConnector, cbr_rates_
 from app.database import SQLiteStore
 from app.goal_planner import plan_goal
 from app.goal_service import submit_goal
+from tests.template_fixtures import PlanningModel, course_model, fixture_templates
 from app.task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 
 OWNER_CHAT = 111
@@ -32,19 +33,26 @@ class _Model:
         return self.reply
 
 
+def _no_template_model() -> PlanningModel:
+    """The model finds no template for the goal: the goal becomes a gap proposal."""
+
+    return PlanningModel({"template": None, "time": None, "weekdays": None, "topic": None, "source": None})
+
+
 def _registry(*, telegram: bool = True, owner_ids: frozenset[int] = frozenset({OWNER_CHAT})) -> ConnectorRegistry:
     registry = ConnectorRegistry()
     registry.register(cbr_rates_connector(lambda url: b""))
     if telegram:
-        registry.register(TelegramOwnerConnector(lambda chat, text: None, owner_ids, lambda: True))
+        registry.register(TelegramOwnerConnector(lambda chat, text: None, owner_ids, lambda: True, self_send_enabled=True))
     return registry
 
 
 class TemplateLoadTests(unittest.TestCase):
     def test_shipped_template_is_valid(self) -> None:
         templates = load_templates(DEFAULT_TEMPLATES_DIR)
-        self.assertIn("usd_rub_rate", templates)
-        self.assertEqual(len(templates["usd_rub_rate"].steps), 3)
+        self.assertNotIn("rate_probe", templates)  # currency is not a shipped template
+        self.assertIn("find_prepare_send", templates)
+        self.assertEqual(len(templates["find_prepare_send"].steps), 3)
 
     def _write(self, directory: Path, data: dict) -> None:
         (directory / "t.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -71,31 +79,38 @@ class TemplateLoadTests(unittest.TestCase):
 
 class PlanningTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.templates = load_templates(DEFAULT_TEMPLATES_DIR)
+        self.templates = fixture_templates()
 
-    def test_rules_read_time_and_weekdays_from_text(self) -> None:
-        plan = plan_goal(GOAL, self.templates, None)
-        self.assertEqual(plan.template.template_id, "usd_rub_rate")
-        self.assertEqual((plan.time, plan.weekdays, plan.source), ("09:00", [2], "rules"))
+    def test_model_plan_takes_missing_time_and_weekdays_from_the_text(self) -> None:
+        model = PlanningModel({"template": "rate_probe", "time": None, "weekdays": None, "topic": None})
+        plan = plan_goal(GOAL, self.templates, model)
+        self.assertEqual(plan.template.template_id, "rate_probe")
+        self.assertEqual((plan.time, plan.weekdays, plan.source), ("09:00", [2], "model"))
 
-    def test_valid_model_choice_is_used(self) -> None:
-        reply = '{"template": "usd_rub_rate", "time": "18:30", "weekdays": [5, 1]}'
-        plan = plan_goal(GOAL, self.templates, _Model(reply))
+    def test_valid_model_choice_is_used_when_the_goal_states_no_schedule(self) -> None:
+        reply = '{"template": "rate_probe", "time": "18:30", "weekdays": [5, 1]}'
+        plan = plan_goal("курс доллара", self.templates, _Model(reply))
         self.assertEqual((plan.time, plan.weekdays, plan.source), ("18:30", [1, 5], "model"))
 
-    def test_bad_model_answers_fall_back_to_rules(self) -> None:
+    def test_schedule_written_in_the_goal_beats_the_model(self) -> None:
+        # "во вторник в 10:00" is fixed data; a different model answer must not change it.
+        reply = '{"template": "rate_probe", "time": "18:30", "weekdays": [5, 1]}'
+        plan = plan_goal("курс доллара во вторник в 10:00", self.templates, _Model(reply))
+        self.assertEqual((plan.time, plan.weekdays, plan.source), ("10:00", [2], "model"))
+
+    def test_bad_model_answers_give_no_plan(self) -> None:
+        # AIC works through the model (owner decision, 28.12.2026): no valid answer, no plan.
         for model in (
             _Model("не JSON"),
             _Model('{"template": "shell_exec", "time": null, "weekdays": null}'),
             _Model(error=True),
-            _Model('{"template": "usd_rub_rate"}', available=False),
+            _Model('{"template": "rate_probe"}', available=False),
         ):
             with self.subTest(model=model.reply, available=model.available, error=model.error):
-                plan = plan_goal(GOAL, self.templates, model)
-                self.assertEqual((plan.source, plan.time, plan.weekdays), ("rules", "09:00", [2]))
+                self.assertIsNone(plan_goal(GOAL, self.templates, model))
 
     def test_model_with_invalid_time_keeps_text_time(self) -> None:
-        reply = '{"template": "usd_rub_rate", "time": "25:99", "weekdays": null}'
+        reply = '{"template": "rate_probe", "time": "25:99", "weekdays": null}'
         plan = plan_goal("курс USD/RUB в 18:15", self.templates, _Model(reply))
         self.assertEqual((plan.source, plan.time), ("model", "18:15"))
 
@@ -117,7 +132,7 @@ class GoalServiceTests(unittest.TestCase):
             registry or _registry(),
             self.templates,
             goal,
-            model=model,
+            model=model if model is not None else course_model(),
             gap_limit=gap_limit,
         )
 
@@ -152,14 +167,14 @@ class GoalServiceTests(unittest.TestCase):
         self.assertEqual(self.store.list_work_items(), [])
 
     def test_unknown_goal_gives_proposal(self) -> None:
-        result = self._submit("испеки пиццу")
+        result = self._submit("испеки пиццу", model=_no_template_model())
         self.assertEqual(result["status"], "proposal")
         self.assertTrue(any("шаблон" in entry for entry in result["missing"]))
         self.assertEqual(self.store.list_work_items(), [])
 
     def test_gap_proposals_respect_daily_limit(self) -> None:
-        first = self._submit("испеки пиццу", gap_limit=1)
-        second = self._submit("налей чай", gap_limit=1)
+        first = self._submit("испеки пиццу", gap_limit=1, model=_no_template_model())
+        second = self._submit("налей чай", gap_limit=1, model=_no_template_model())
         self.assertEqual(first["status"], "proposal")
         self.assertEqual(second["status"], "proposal_limit_reached")
 

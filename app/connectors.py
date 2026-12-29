@@ -34,12 +34,31 @@ MAX_PATH_CHARS = 300
 MAX_WEB_RESULTS = 5
 _CONNECTOR_ID_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 _MEMORY_KEY_RE = re.compile(r"[a-z][a-z0-9_]{0,39}")
-_PLACEHOLDER_RE = re.compile(r"\{[a-z][a-z0-9_]{0,39}\[[a-z][a-z0-9_]{0,39}\]\}")
+# One grammar for message templates: {name} (plain text result) or {name[field]} (a field of a result).
+_PLACEHOLDER_RE = re.compile(r"\{([a-z][a-z0-9_]{0,39})(?:\[([a-z][a-z0-9_]{0,39})\])?\}")
 
 # Step kinds that use the registry, with the parameters each one accepts.
 STEP_KINDS_WITH_PARAMS = frozenset(
-    {"web.search", "source.read_connector", "external.send_message", "memory.task_write"}
+    {"web.search", "source.read_connector", "external.send_message", "memory.task_write", "connector.call"}
 )
+# A step that produces a result may name it; later steps read it as {name} or {name[field]}.
+OUTPUT_KINDS = frozenset({"web.search", "source.read_connector", "draft.write_internal", "connector.call"})
+_OUTPUT_NAME_RE = re.compile(r"[a-z][a-z0-9_]{1,39}")
+
+# Roles of connector actions. A connector declares its actions by name; the role follows from the name.
+SEARCH_ROLE = "search"
+READ_ROLE = "read"
+SEND_ROLE = "send"
+
+
+def action_role(action: str) -> str:
+    """Role of a connector action: send (to the owner), search, or read. Every other name is read-only."""
+
+    if action == "send":
+        return SEND_ROLE
+    if action == "search":
+        return SEARCH_ROLE
+    return READ_ROLE
 
 
 class ConnectorUnavailable(RuntimeError):
@@ -80,10 +99,14 @@ class CallableConnector:
         capability: str,
         handlers: dict[str, Callable[[dict[str, Any]], Any]],
         is_available: Callable[[], bool],
+        param_hints: dict[str, dict[str, str]] | None = None,
     ) -> None:
         self.spec = ConnectorSpec(connector_id, label, capability, frozenset(handlers))
         self._handlers = dict(handlers)
         self._is_available = is_available
+        # Parameters each action accepts, with a short description for the planner's prompt.
+        # The registry still validates every value in check_step; a hint is never a permission.
+        self.param_hints: dict[str, dict[str, str]] = {action: dict(hints) for action, hints in (param_hints or {}).items()}
 
     def available(self) -> bool:
         try:
@@ -150,6 +173,41 @@ class ConnectorRegistry:
                 }
             )
         return sorted(rows, key=lambda row: row["connector_id"])
+
+    def read_sources(self) -> list[dict[str, Any]]:
+        """Readable sources and their actions, for the planner. Only available connectors; never a channel.
+
+        Each row is one action the model may choose: its connector, action, role and accepted parameters.
+        """
+
+        rows: list[dict[str, Any]] = []
+        for connector in self._connectors.values():
+            spec = connector.spec
+            if spec.capability == "channel" or not self.is_available(spec.connector_id):
+                continue
+            hints_by_action = getattr(connector, "param_hints", {})
+            for action in sorted(spec.actions):
+                role = action_role(action)
+                if role == SEND_ROLE:
+                    continue
+                rows.append(
+                    {
+                        "connector_id": spec.connector_id,
+                        "label": spec.label,
+                        "action": action,
+                        "role": role,
+                        "params": dict(hints_by_action.get(action, {})),
+                    }
+                )
+        return rows
+
+    def source_params(self, connector_id: str, action: str) -> frozenset[str] | None:
+        """Parameter names the planner may fill for a readable action; None when it is not a readable source."""
+
+        for row in self.read_sources():
+            if row["connector_id"] == connector_id and row["action"] == action:
+                return frozenset(row["params"])
+        return None
 
     def step_kind_catalog(self) -> list[dict[str, Any]]:
         """Describe every step kind for the owner's form. Validation stays in `check_step`.
@@ -253,6 +311,33 @@ class ConnectorRegistry:
     def check_step(self, action_kind: str, params: dict[str, Any] | None) -> dict[str, Any] | None:
         """Validate step parameters at creation time. Returns canonical params or None."""
 
+        output = None
+        if isinstance(params, dict) and "output" in params:
+            params = dict(params)
+            output = params.pop("output")
+            if not isinstance(output, str) or not _OUTPUT_NAME_RE.fullmatch(output):
+                raise ValueError("Step output name must be a short lowercase identifier.")
+            if action_kind not in OUTPUT_KINDS:
+                raise ValueError("This action cannot name its output.")
+        canonical = self._check_step_params(action_kind, params)
+        if output is not None:
+            canonical = {**(canonical or {}), "output": output}
+        return canonical
+
+    def _check_step_params(self, action_kind: str, params: dict[str, Any] | None) -> dict[str, Any] | None:
+        if action_kind == "connector.call":
+            # One generic step: the connector's declared role decides what it does.
+            if not isinstance(params, dict):
+                raise ValueError("This action needs parameters.")
+            role = self.action_role_for(params.get("connector_id"), params.get("action"))
+            if role is None:
+                raise ValueError("Unknown connector or action.")
+            # The role is stored with the step: the policy reads it to decide whether a send needs approval.
+            if role == SEND_ROLE:
+                canonical = self._check_step_params("external.send_message", params)
+            else:
+                canonical = self._check_step_params("source.read_connector", params)
+            return {**(canonical or {}), "role": role}
         if action_kind not in STEP_KINDS_WITH_PARAMS:
             if params:
                 raise ValueError("This action does not accept parameters.")
@@ -282,6 +367,7 @@ class ConnectorRegistry:
         canonical: dict[str, Any] = {"connector_id": connector_id, "action": action}
         if action == "search":
             canonical["query"] = _text_param(params, "query", MAX_QUERY_CHARS)
+            canonical["max_results"] = _int_param(params, "max_results", 1, MAX_WEB_RESULTS, 5)
         elif action == "read":
             canonical["path"] = _text_param(params, "path", MAX_PATH_CHARS)
         elif action == "rate":
@@ -298,13 +384,21 @@ class ConnectorRegistry:
             # Every recipient of this connector is an allowlisted owner account.
             canonical["self"] = True
             template = _text_param(params, "template", MAX_MESSAGE_CHARS)
-            # Only {key[field]} placeholders are allowed; no attributes, indexes or format specs.
+            # Only {name} and {name[field]} placeholders are allowed; no attributes, indexes or format specs.
             if "{" in _PLACEHOLDER_RE.sub("", template) or "}" in _PLACEHOLDER_RE.sub("", template):
-                raise ValueError("Message template may only use {key[field]} placeholders.")
+                raise ValueError("Message template may only use {name} or {name[field]} placeholders.")
             canonical["template"] = template
         elif "path" in params:
             canonical["path"] = _text_param(params, "path", MAX_PATH_CHARS)
         return canonical
+
+    def action_role_for(self, connector_id: str | None, action: str | None) -> str | None:
+        """Role of a registered connector action, or None when the connector or action is unknown."""
+
+        connector = self._connectors.get(connector_id) if isinstance(connector_id, str) else None
+        if connector is None or not isinstance(action, str) or action not in connector.spec.actions:
+            return None
+        return action_role(action)
 
     def run(self, connector_id: str, action: str, params: dict[str, Any]) -> Any:
         connector = self._connectors.get(connector_id)
@@ -361,6 +455,7 @@ def search_provider_connector(provider: Any) -> CallableConnector:
         "web",
         {"search": search},
         lambda: bool(provider.is_available()),
+        param_hints={"search": {"query": "текст поискового запроса"}},
     )
 
 
@@ -387,7 +482,12 @@ def cbr_rates_connector(fetch_xml: Callable[[str], bytes]) -> CallableConnector:
         raise ValueError("Currency is not in the feed.")
 
     return CallableConnector(
-        "cbr-rates", "Курсы ЦБ РФ (доверенный источник)", "source", {"rate": rate}, lambda: True
+        "cbr-rates",
+        "Курсы ЦБ РФ (доверенный источник)",
+        "source",
+        {"rate": rate},
+        lambda: True,
+        param_hints={"rate": {"currency": "трёхбуквенный код валюты, например USD"}},
     )
 
 

@@ -22,11 +22,16 @@ CHANNEL_MAIL = "mail"
 KNOWN_CHANNELS = frozenset({CHANNEL_CHAT, CHANNEL_TELEGRAM, CHANNEL_MAIL})
 
 
+CHANNEL_LABELS = {CHANNEL_CHAT: "чат", CHANNEL_TELEGRAM: "Telegram", CHANNEL_MAIL: "почта"}
+
+
 @dataclass(frozen=True)
 class CommandSpec:
     name: str
     description: str
     channels: frozenset[str]
+    usage: str = ""  # how to write it, for /help and the command list
+    example: str = ""  # one real example, for /help and the command list
 
 
 def parse_command(text: str) -> tuple[str, str] | None:
@@ -54,13 +59,16 @@ class CommandRegistry:
         spec = self._specs.get(name)
         return spec is not None and channel in spec.channels
 
+    def all_specs(self) -> list[CommandSpec]:
+        return sorted(self._specs.values(), key=lambda spec: spec.name)
+
     def available(self, channel: str) -> list[CommandSpec]:
         return sorted(
             (spec for spec in self._specs.values() if channel in spec.channels),
             key=lambda spec: spec.name,
         )
 
-    def help_text(self, channel: str) -> str:
+    def help_text(self, channel: str) -> str:  # kept for callers that want the plain list
         lines = [f"/{spec.name} — {spec.description}" for spec in self.available(channel)]
         if not lines:
             return "Команд пока нет."
@@ -96,6 +104,51 @@ class CommandRouter:
         self._handlers = dict(handlers)
         self._session_handlers = session_handlers
 
+    def _visible(self, channel: str, is_owner: bool) -> list[CommandSpec]:
+        """Commands this channel shows to this sender. Owner-only commands stay hidden from others."""
+
+        show_owner = is_owner or channel == CHANNEL_CHAT
+        return [s for s in self._registry.available(channel) if show_owner or s.name not in OWNER_ONLY_COMMANDS]
+
+    def help_reply(self, channel: str, args: str, is_owner: bool = False) -> str:
+        """`/help` lists the commands this sender may use; `/help <команда>` describes one of them."""
+
+        if not args:
+            visible = self._visible(channel, is_owner)
+            if not visible:
+                return "Команд пока нет."
+            lines = [f"/{spec.name} — {spec.description}" for spec in visible]
+            return "Доступные команды:\n" + "\n".join(lines) + "\nПодробно: /help <команда>"
+        name = args.split()[0].lstrip("/")
+        spec = next((s for s in self._registry.available(channel) if s.name == name), None)
+        if spec is None:
+            return UNKNOWN_COMMAND_REPLY
+        owner_only = spec.name in OWNER_ONLY_COMMANDS
+        if owner_only and not (is_owner or channel == CHANNEL_CHAT):
+            return OWNER_ONLY_REPLY
+        where = ", ".join(sorted(CHANNEL_LABELS[c] for c in spec.channels))
+        return (
+            f"/{spec.name} — {spec.description}\n"
+            f"Как писать: {spec.usage or '/' + spec.name}\n"
+            f"Пример: {spec.example or '/' + spec.name}\n"
+            f"Кто может: {'только владелец' if owner_only else 'все участники канала'}\n"
+            f"Где работает: {where}"
+        )
+
+    def describe(self, channel: str, is_owner: bool = False) -> list[dict[str, Any]]:
+        """Command list for a channel, as the dashboard and /help show it."""
+
+        return [
+            {
+                "name": spec.name,
+                "description": spec.description,
+                "usage": spec.usage or f"/{spec.name}",
+                "example": spec.example or f"/{spec.name}",
+                "owner_only": spec.name in OWNER_ONLY_COMMANDS,
+            }
+            for spec in self._visible(channel, is_owner)
+        ]
+
     def execute(self, text: str, channel: str, session_id: str | None = None, is_owner: bool = False) -> str | None:
         """Reply text for a command this channel may run; None when the text is not such a command.
 
@@ -114,6 +167,8 @@ class CommandRouter:
         # The local chat is the owner's loopback interface, so it is the owner by definition.
         if name in OWNER_ONLY_COMMANDS and not (is_owner or channel == CHANNEL_CHAT):
             return OWNER_ONLY_REPLY
+        if name == "help":
+            return self.help_reply(channel, args, is_owner)
         if name in self._session_handlers:
             return self._session_handlers[name](channel, args, session_id)
         handler = self._handlers.get(name)
@@ -137,9 +192,6 @@ def build_router(
     """
 
     registry = default_registry()
-
-    def help_command(channel: str, args: str) -> str:
-        return registry.help_text(channel)
 
     def goal_command(channel: str, args: str) -> str:
         if goal_handler is None:
@@ -180,7 +232,6 @@ def build_router(
     return CommandRouter(
         registry,
         {
-            "help": help_command,
             "goal": goal_command,
             "approve": approve_command,
             "reject": reject_command,
@@ -199,47 +250,108 @@ def default_registry() -> CommandRegistry:
     registry.register(
         CommandSpec(
             "help",
-            "список команд этого канала",
-            frozenset({CHANNEL_CHAT, CHANNEL_TELEGRAM, CHANNEL_MAIL}),
+            "список команд этого канала; подробно: /help <команда>",
+            usage="/help [команда]",
+            example="/help goal",
+            channels=frozenset({CHANNEL_CHAT, CHANNEL_TELEGRAM, CHANNEL_MAIL}),
         )
     )
     registry.register(
         CommandSpec(
             "image",
-            "найти и прислать до 3 картинок: /image <запрос>",
-            frozenset({CHANNEL_CHAT, CHANNEL_TELEGRAM, CHANNEL_MAIL}),
+            "найти и прислать до 3 картинок",
+            usage="/image <запрос>",
+            example="/image котики в шляпах",
+            channels=frozenset({CHANNEL_CHAT, CHANNEL_TELEGRAM, CHANNEL_MAIL}),
         )
     )
     registry.register(
         CommandSpec(
             "approve",
-            "одобрить план из ответа /goal: /approve <номер>",
-            frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT, CHANNEL_MAIL}),
+            "одобрить план из ответа /goal",
+            usage="/approve <номер>",
+            example="/approve 1a2b3c4d",
+            channels=frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT, CHANNEL_MAIL}),
         )
     )
     registry.register(
         CommandSpec(
             "reject",
-            "отклонить план из ответа /goal: /reject <номер>",
-            frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT, CHANNEL_MAIL}),
+            "отклонить план из ответа /goal",
+            usage="/reject <номер>",
+            example="/reject 1a2b3c4d",
+            channels=frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT, CHANNEL_MAIL}),
         )
     )
     registry.register(
-        CommandSpec("project", "выбрать задачу для этого чата: /project <номер из /tasks>", frozenset({CHANNEL_CHAT}))
+        CommandSpec("project", "выбрать задачу для этого чата", frozenset({CHANNEL_CHAT}), usage="/project <номер из /tasks>", example="/project 2")
     )
-    registry.register(CommandSpec("progress", "ход выбранной задачи и её шаги", frozenset({CHANNEL_CHAT})))
-    for name, description in (
-        ("tasks", "список открытых задач и их статус"),
-        ("pause", "приостановить задачу по номеру из /tasks: /pause <номер>"),
-        ("resume", "вернуть приостановленную задачу: /resume <номер>"),
-        ("stop", "аварийная остановка: цикл выключен, выполняющиеся задачи приостановлены"),
+    registry.register(CommandSpec("progress", "ход выбранной задачи и её шаги", frozenset({CHANNEL_CHAT}), usage="/progress", example="/progress"))
+    for name, description, usage, example in (
+        ("tasks", "список открытых задач и их статус", "/tasks", "/tasks"),
+        ("pause", "приостановить задачу по номеру из /tasks", "/pause <номер>", "/pause 2"),
+        ("resume", "вернуть приостановленную задачу", "/resume <номер>", "/resume 2"),
+        ("stop", "аварийная остановка: цикл выключен, выполняющиеся задачи приостановлены", "/stop", "/stop"),
     ):
-        registry.register(CommandSpec(name, description, frozenset({CHANNEL_CHAT, CHANNEL_TELEGRAM, CHANNEL_MAIL})))
+        registry.register(
+            CommandSpec(name, description, frozenset({CHANNEL_CHAT, CHANNEL_TELEGRAM, CHANNEL_MAIL}), usage=usage, example=example)
+        )
     registry.register(
         CommandSpec(
             "goal",
-            "составить задачу по цели: /goal <цель>; план ждёт вашего одобрения",
-            frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT, CHANNEL_MAIL}),
+            "составить задачу по цели; план ждёт вашего одобрения",
+            usage="/goal <цель>",
+            example="/goal каждый вторник в 10:00 найди и пришли новости про погоду",
+            channels=frozenset({CHANNEL_TELEGRAM, CHANNEL_CHAT, CHANNEL_MAIL}),
         )
     )
     return registry
+
+
+def render_commands_markdown(registry: CommandRegistry) -> str:
+    """docs/commands.md is generated from the registry; a test fails when the file is stale."""
+
+    def cell(text: str) -> str:
+        return text.replace("|", "\\|")
+
+    lines = [
+        "# Команды AIC",
+        "",
+        "<!-- Создано из app/commands.py. Не править вручную: python -m app.commands -->",
+        "",
+        "| Команда | Что делает | Как писать | Пример | Где работает | Кто может |",
+        "|---|---|---|---|---|---|",
+    ]
+    for spec in registry.all_specs():
+        where = ", ".join(sorted(CHANNEL_LABELS[c] for c in spec.channels))
+        who = "только владелец" if spec.name in OWNER_ONLY_COMMANDS else "все участники канала"
+        lines.append(
+            "| "
+            + " | ".join(
+                cell(part)
+                for part in (
+                    f"/{spec.name}",
+                    spec.description,
+                    spec.usage or f"/{spec.name}",
+                    spec.example or f"/{spec.name}",
+                    where,
+                    who,
+                )
+            )
+            + " |"
+        )
+    lines += [
+        "",
+        "Команда, которой нет в списке, получает ответ «Такой команды нет. Список команд: /help».",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    from pathlib import Path
+
+    target = Path(__file__).resolve().parents[1] / "docs" / "commands.md"
+    target.write_text(render_commands_markdown(default_registry()), encoding="utf-8")
+    print(f"written: {target}")
+
