@@ -633,6 +633,8 @@ class SQLiteStore:
             if "reply_channel" not in columns:
                 # Where the result goes when the goal does not name a channel: the channel the task came from.
                 connection.execute("ALTER TABLE work_items ADD COLUMN reply_channel TEXT")
+            if "reply_session" not in columns:
+                connection.execute("ALTER TABLE work_items ADD COLUMN reply_session TEXT")
             if "money_budget" not in columns:
                 connection.execute(
                     "ALTER TABLE work_items ADD COLUMN money_budget INTEGER NOT NULL DEFAULT 0 "
@@ -892,6 +894,26 @@ class SQLiteStore:
                         (channel_value, session_key, "user", user_message, timestamp),
                         (channel_value, session_key, "assistant", assistant_message, timestamp),
                     ],
+                )
+
+    def add_assistant_message(self, channel: Channel | str, session_id: str, text: str) -> None:
+        """A message from AIC without a user turn: a finished task's result in the chat it came from."""
+        channel_value = _channel_value(channel)
+        session_key = str(session_id)
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    """INSERT INTO sessions (channel, session_id, created_at, updated_at)
+                       VALUES (?, ?, ?, ?)
+                       ON CONFLICT(channel, session_id)
+                       DO UPDATE SET updated_at = excluded.updated_at""",
+                    (channel_value, session_key, timestamp, timestamp),
+                )
+                connection.execute(
+                    """INSERT INTO messages (channel, session_id, role, content, created_at)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (channel_value, session_key, "assistant", text, timestamp),
                 )
 
     def message_count(self, channel: Channel | str, session_id: str) -> int:
@@ -2692,11 +2714,14 @@ class SQLiteStore:
         money_budget: int = 0,
         owner_approval_required: bool = False,
         reply_channel: str | None = None,
+        reply_session: str | None = None,
     ) -> dict[str, Any]:
         if origin not in self._WORK_ORIGINS:
             raise ValueError("Unknown work origin.")
         if reply_channel not in (None, "chat", "telegram", "mailru"):
             raise ValueError("Unknown reply channel.")
+        if reply_session is not None and (not isinstance(reply_session, str) or not 1 <= len(reply_session) <= 128):
+            raise ValueError("Reply session is invalid.")
         if requested_level not in (1, 2, 3):
             raise ValueError("Requested level must be 1, 2 or 3.")
         if not isinstance(step_budget, int) or not 1 <= step_budget <= self._WORK_BUDGET_MAX:
@@ -2733,10 +2758,11 @@ class SQLiteStore:
                 connection.execute(
                     """INSERT INTO work_items
                        (id, origin, parent_id, title, goal, requested_level, approved_level, status,
-                        priority, step_budget, steps_used, money_budget, created_at, updated_at, reply_channel)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)""",
+                        priority, step_budget, steps_used, money_budget, created_at, updated_at, reply_channel,
+                        reply_session)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)""",
                     (item_id, origin, parent_id, title, goal, requested_level, approved_level, status,
-                     priority, step_budget, money_budget, timestamp, timestamp, reply_channel),
+                     priority, step_budget, money_budget, timestamp, timestamp, reply_channel, reply_session),
                 )
         return self.get_work_item(item_id)  # type: ignore[return-value]
 

@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .goal_service import goal_reply_text, reply_channel_var
+from .goal_service import goal_reply_text, reply_target_var
 
 COMMAND_RE = re.compile(r"/([a-z][a-z0-9_]{0,31})(?:\s+(.*))?", re.DOTALL)
 
@@ -152,10 +152,18 @@ class CommandRouter:
     def execute(self, text: str, channel: str, session_id: str | None = None, is_owner: bool = False) -> str | None:
         """Reply text for a command this channel may run; None when the text is not such a command.
 
-        A command that exists but has no global handler (for example /image, which needs
-        a channel's own photo delivery) returns None, so the channel keeps its own path.
+        The command runs with its reply target set: a task created here answers in this channel
+        (and this chat session, for the local chat).
         """
 
+        reply_channel = {CHANNEL_CHAT: "chat", CHANNEL_TELEGRAM: "telegram", CHANNEL_MAIL: "mailru"}.get(channel)
+        token = reply_target_var.set((reply_channel, session_id if channel == CHANNEL_CHAT else None))
+        try:
+            return self._execute(text, channel, session_id, is_owner)
+        finally:
+            reply_target_var.reset(token)
+
+    def _execute(self, text: str, channel: str, session_id: str | None, is_owner: bool) -> str | None:
         parsed = parse_command(text)
         if parsed is None:
             return None
@@ -195,15 +203,6 @@ def build_router(
     registry = default_registry()
 
     def goal_command(channel: str, args: str) -> str:
-        # The router names mail "mail"; tasks store the mail connector's name "mailru".
-        reply = {CHANNEL_CHAT: "chat", CHANNEL_TELEGRAM: "telegram", CHANNEL_MAIL: "mailru"}.get(channel)
-        token = reply_channel_var.set(reply)
-        try:
-            return _goal_reply(channel, args)
-        finally:
-            reply_channel_var.reset(token)
-
-    def _goal_reply(channel: str, args: str) -> str:
         if goal_handler is None:
             return "Составление задач сейчас недоступно."
         return goal_reply_text(goal_handler, args)
