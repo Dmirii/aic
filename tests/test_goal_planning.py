@@ -11,7 +11,7 @@ from app.connectors import ConnectorRegistry, TelegramOwnerConnector, cbr_rates_
 from app.database import SQLiteStore
 from app.goal_planner import plan_goal
 from app.goal_service import submit_goal
-from tests.template_fixtures import fixture_templates
+from tests.template_fixtures import PlanningModel, fixture_templates
 from app.task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 
 OWNER_CHAT = 111
@@ -75,17 +75,19 @@ class PlanningTests(unittest.TestCase):
     def setUp(self) -> None:
         self.templates = fixture_templates()
 
-    def test_rules_read_time_and_weekdays_from_text(self) -> None:
-        plan = plan_goal(GOAL, self.templates, None)
+    def test_model_plan_takes_missing_time_and_weekdays_from_the_text(self) -> None:
+        model = PlanningModel({"template": "rate_probe", "time": None, "weekdays": None, "topic": None})
+        plan = plan_goal(GOAL, self.templates, model)
         self.assertEqual(plan.template.template_id, "rate_probe")
-        self.assertEqual((plan.time, plan.weekdays, plan.source), ("09:00", [2], "rules"))
+        self.assertEqual((plan.time, plan.weekdays, plan.source), ("09:00", [2], "model"))
 
     def test_valid_model_choice_is_used(self) -> None:
         reply = '{"template": "rate_probe", "time": "18:30", "weekdays": [5, 1]}'
         plan = plan_goal(GOAL, self.templates, _Model(reply))
         self.assertEqual((plan.time, plan.weekdays, plan.source), ("18:30", [1, 5], "model"))
 
-    def test_bad_model_answers_fall_back_to_rules(self) -> None:
+    def test_bad_model_answers_give_no_plan(self) -> None:
+        # AIC works through the model (owner decision, 28.12.2026): no valid answer, no plan.
         for model in (
             _Model("не JSON"),
             _Model('{"template": "shell_exec", "time": null, "weekdays": null}'),
@@ -93,8 +95,7 @@ class PlanningTests(unittest.TestCase):
             _Model('{"template": "rate_probe"}', available=False),
         ):
             with self.subTest(model=model.reply, available=model.available, error=model.error):
-                plan = plan_goal(GOAL, self.templates, model)
-                self.assertEqual((plan.source, plan.time, plan.weekdays), ("rules", "09:00", [2]))
+                self.assertIsNone(plan_goal(GOAL, self.templates, model))
 
     def test_model_with_invalid_time_keeps_text_time(self) -> None:
         reply = '{"template": "rate_probe", "time": "25:99", "weekdays": null}'

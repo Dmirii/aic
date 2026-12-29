@@ -1,10 +1,8 @@
 """Hybrid planner for `/goal` (phase 4).
 
-1. If the local model is available, it may pick one template and suggest a time and
-   weekdays. Its answer is accepted only if it names a known template and every value
-   passes validation.
-2. Otherwise (no model, bad answer, error) plain rules match a template by keyword and
-   read the time and weekdays from the goal text.
+The local model picks one template and suggests a time, weekdays and a topic. Its answer
+is accepted only if it names a known template and every value passes validation. Without a
+valid answer there is no plan (owner decision, 28.12.2026: AIC works through the model).
 
 Either way the steps come from the template, and the registry checks every step.
 A step whose connector is missing is reported as a gap, not planned around.
@@ -48,7 +46,7 @@ class GoalPlan:
     template: TaskTemplate
     time: str | None
     weekdays: list[int] | None
-    source: str  # "model" or "rules"
+    source: str  # always "model": the local model chooses the plan
     topic: str | None = None  # fills {goal_topic} in the template steps
 
 
@@ -114,56 +112,25 @@ def _validated_model_choice(data: dict[str, Any] | None, templates: dict[str, Ta
     return {"template": template_id, "time": time, "weekdays": weekdays, "topic": topic.strip() if topic else None}
 
 
-def _rules_choice(goal: str, templates: dict[str, TaskTemplate]) -> tuple[TaskTemplate, str] | None:
-    """Return (template, matched keyword). Specific templates are tried before generic ones."""
-
-    lowered = goal.lower()
-    ordered = sorted(templates.values(), key=lambda t: (t.generic, t.template_id))
-    for template in ordered:
-        for keyword in template.keywords:
-            if keyword in lowered:
-                return template, keyword
-    return None
-
-
-def _rules_topic(goal: str, keywords: tuple[str, ...]) -> str | None:
-    """Topic for the rules fallback: the goal text without the trigger words and a clock time."""
-
-    text = goal
-    for keyword in keywords:
-        text = re.sub(re.escape(keyword), " ", text, flags=re.IGNORECASE)
-    text = _TIME_IN_TEXT.sub(" ", text)
-    text = re.sub(r"\s+", " ", text).strip(" ,.;:")
-    text = re.sub(r"^и\s+", "", text, flags=re.IGNORECASE)  # "найди и пришли X" -> "X"
-    return text[:MAX_TOPIC_CHARS] or None
-
-
 def plan_goal(goal: str, templates: dict[str, TaskTemplate], model: Any = None) -> GoalPlan | None:
-    """Return a plan, or None when no template fits the goal."""
+    """Return a plan chosen by the local model, or None.
 
-    text_time = _time_from_text(goal)
-    text_weekdays = _weekdays_from_text(goal)
+    AIC works through the model (owner decision, 28.12.2026): without a valid model answer
+    there is no plan, so the goal becomes a gap proposal. The text of the goal only supplies
+    the time and weekdays when the model leaves them empty, and the topic as a last resort.
+    """
+
     choice = _validated_model_choice(_ask_model(goal, templates, model), templates)
-    if choice is not None:
-        template = templates[choice["template"]]
-        time = choice["time"] or text_time or template.schedule_default_time
-        weekdays = choice["weekdays"] if choice["weekdays"] is not None else text_weekdays
-        topic = choice["topic"]
-        source = "model"
-    else:
-        matched = _rules_choice(goal, templates)
-        if matched is None:
-            return None
-        template, _keyword = matched
-        time = text_time or template.schedule_default_time
-        weekdays = text_weekdays
-        topic = _rules_topic(goal, template.keywords)
-        source = "rules"
+    if choice is None:
+        return None
+    template = templates[choice["template"]]
+    time = choice["time"] or _time_from_text(goal) or template.schedule_default_time
+    weekdays = choice["weekdays"] if choice["weekdays"] is not None else _weekdays_from_text(goal)
     if time is None:
         weekdays = None  # a day rule needs a start time
-    # Topic order: the model's topic, then the rules topic, then the template's default, then the goal text.
-    topic = topic or template.default_topic or goal.strip()[:MAX_TOPIC_CHARS] or None
-    return GoalPlan(template=template, time=time, weekdays=weekdays, source=source, topic=topic)
+    # Topic order: the model's topic, then the template's default, then the goal text itself.
+    topic = choice["topic"] or template.default_topic or goal.strip()[:MAX_TOPIC_CHARS] or None
+    return GoalPlan(template=template, time=time, weekdays=weekdays, source="model", topic=topic)
 
 
 _SETUP_HINTS = {

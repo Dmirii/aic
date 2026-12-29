@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from app.connectors import ConnectorRegistry
-from tests.template_fixtures import fixture_templates
+from tests.template_fixtures import PlanningModel, fixture_templates
 from app.goal_planner import _validated_model_choice, _fill_topic, plan_goal
 from app.task_policy import Decision, decide
 from app.task_templates import DEFAULT_TEMPLATES_DIR, TaskTemplate, _parse_template, load_templates
@@ -83,14 +83,14 @@ class PlannerTopicTests(unittest.TestCase):
                 choice = _validated_model_choice({"template": "find_prepare_send", "topic": bad}, self.templates)
                 self.assertIsNone(choice["topic"])
 
-    def test_rules_fallback_takes_the_topic_from_the_goal_text(self) -> None:
-        plan = plan_goal("найди и пришли владельцу новости про погоду", self.templates, model=None)
-        self.assertEqual(plan.template.template_id, "find_prepare_send")
-        self.assertEqual(plan.topic, "владельцу новости про погоду")
+    def test_no_model_means_no_plan(self) -> None:
+        # Owner decision 28.12.2026: AIC works through the model; without it there is no plan.
+        self.assertIsNone(plan_goal("найди и пришли владельцу новости про погоду", self.templates, model=None))
 
-    def test_specific_template_wins_over_the_generic_one(self) -> None:
-        plan = plan_goal("найди курс доллара и пришли", fixture_templates(), model=None)
-        self.assertEqual(plan.template.template_id, "rate_probe")
+    def test_model_without_topic_falls_back_to_the_goal_text(self) -> None:
+        model = PlanningModel({"template": "find_prepare_send", "topic": None})
+        plan = plan_goal("найди и пришли владельцу новости про погоду", self.templates, model)
+        self.assertEqual(plan.topic, "найди и пришли владельцу новости про погоду")
 
     def test_fill_topic_only_touches_the_token(self) -> None:
         filled = _fill_topic({"query": "{goal_topic}", "max_results": 5}, "котики")
@@ -120,7 +120,7 @@ class GraphLinkTests(unittest.TestCase):
                 },
             ]
         )
-        plan = GoalPlan(template=template, time=None, weekdays=None, source="rules", topic=None)
+        plan = GoalPlan(template=template, time=None, weekdays=None, source="model", topic=None)
         registry = _FakeRegistry()
         _steps, missing, _level = check_plan(plan, registry)
         self.assertTrue(any("«nope»" in message for message in missing), missing)
@@ -138,7 +138,7 @@ class GraphLinkTests(unittest.TestCase):
                 },
             ]
         )
-        plan = GoalPlan(template=template, time=None, weekdays=None, source="rules", topic=None)
+        plan = GoalPlan(template=template, time=None, weekdays=None, source="model", topic=None)
         _steps, missing, _level = check_plan(plan, _FakeRegistry())
         self.assertEqual(missing, [])
 

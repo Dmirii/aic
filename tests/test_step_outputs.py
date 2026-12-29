@@ -16,6 +16,7 @@ from app.artifacts import ArtifactStore
 from app.connectors import ConnectorRegistry, TelegramOwnerConnector
 from app.database import SQLiteStore
 from app.goal_service import submit_goal
+from tests.template_fixtures import PlanningModel
 from app.task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 from app.work_cycle import WorkCycle, _memory_text
 
@@ -95,7 +96,8 @@ class JokeTemplateEndToEndTests(unittest.TestCase):
         self.now = datetime(2026, 12, day, hour, minute).astimezone()
 
     def test_goal_finds_jokes_writes_one_and_sends_it_on_saturday(self) -> None:
-        result = submit_goal(self.store, self.registry, self.templates, GOAL, model=None, gap_limit=5)
+        model = PlanningModel({"template": "find_prepare_send", "time": "09:00", "weekdays": None, "topic": "свежие смешные анекдоты"}, inner=self.model)
+        result = submit_goal(self.store, self.registry, self.templates, GOAL, model=model, gap_limit=5)
         self.assertEqual(result["status"], "awaiting_approval")
         item_id = result["work_item_id"]
         approval = self.store.get_work_item(item_id)["pending_approvals"][0]

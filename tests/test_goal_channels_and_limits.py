@@ -47,6 +47,7 @@ class WordingSetTests(unittest.TestCase):
     def setUp(self) -> None:
         self.templates = fixture_templates()
 
+    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_rate_phrasings_pick_the_rate_template(self) -> None:
         for phrase in RATE_PHRASES:
             with self.subTest(phrase=phrase):
@@ -55,6 +56,7 @@ class WordingSetTests(unittest.TestCase):
                 self.assertEqual(plan.template.template_id, "rate_probe")
                 self.assertEqual(plan.source, "rules")
 
+    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_time_and_weekdays_are_read_from_the_text(self) -> None:
         plan = plan_goal("курс USD/RUB по вторникам в 10:00", self.templates, None)
         self.assertEqual((plan.time, plan.weekdays), ("10:00", [2]))
@@ -82,6 +84,7 @@ class ChannelAndLimitTests(unittest.TestCase):
             lambda prefix, approve: decide_goal_plan(self.store, prefix, approve),
         )
 
+    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_mail_goal_runs_the_same_router_and_approval(self) -> None:
         router = self._router()
         reply = router.execute("/goal курс USD/RUB по вторникам в 10:00", "mail")

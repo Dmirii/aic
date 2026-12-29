@@ -27,3 +27,30 @@ def fixture_templates() -> dict[str, TaskTemplate]:
     }
     templates["rate_probe"] = _parse_template(RATE_PROBE, "rate_probe (test fixture)")
     return templates
+
+
+class PlanningModel:
+    """Stands in for the local model in tests (AIC plans only through the model).
+
+    The planner's question is answered with the fixed `choice`; any other chat is passed to
+    `inner` (for example a drafting fake), so one object can serve planning and drafting.
+    """
+
+    def __init__(self, choice: dict, inner: object | None = None) -> None:
+        self.choice = choice
+        self.inner = inner
+
+    def model_available(self) -> bool:
+        return True
+
+    def chat(self, messages):
+        import json
+
+        if "Ты выбираешь один шаблон задачи" in messages[0]["content"]:
+            return json.dumps(self.choice, ensure_ascii=False)
+        if self.inner is not None:
+            return self.inner.chat(messages)
+        return ""
+
+    def close(self) -> None:
+        pass
