@@ -428,6 +428,15 @@ def _validate_checkpoint(checkpoint: dict[str, Any]) -> str:
 
 
 
+def _is_allowlisted_send(step: Any) -> bool:
+    """True only for a stored mail step that the connector marked as a send to the mail allowlist."""
+    try:
+        params = json.loads(step["params_json"] or "{}")
+    except (TypeError, ValueError):
+        return False
+    return isinstance(params, dict) and params.get("allowlisted") is True
+
+
 def _is_owner_self_send(step: Any) -> bool:
     """True only for a stored step that the connector marked as a send to the owner."""
     try:
@@ -3003,6 +3012,7 @@ class SQLiteStore:
             approved is not None,
             owner_self_send=owner_self_send,
             role=step_role,
+            allowlisted_send=_is_allowlisted_send(step),
         )
         reason = "outside_policy"
         # Spending needs an owner-set money budget for the task; the default is 0.

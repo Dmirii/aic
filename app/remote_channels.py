@@ -78,6 +78,14 @@ class RemoteChannelService:
                 return adapter.search_recent_text(query, limit=5)
         raise RuntimeError("Mail.ru connector is not configured")
 
+    def send_mailru(self, recipient: str, subject: str, text: str) -> None:
+        """Send one step's mail through the configured Mail.ru adapter (allowlist and daily limit apply)."""
+        for adapter in self._adapters:
+            if adapter.name == "mailru":
+                adapter.send_allowlisted(recipient, subject, text)
+                return
+        raise RuntimeError("Mail.ru connector is not configured")
+
     def snapshot(self) -> dict[str, dict[str, Any]]:
         snapshots = {adapter.name: adapter.snapshot() for adapter in self._adapters}
         for name in ("telegram", "mailru"):

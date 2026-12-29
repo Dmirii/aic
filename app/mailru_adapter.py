@@ -9,6 +9,7 @@ from email.parser import BytesParser
 from hashlib import sha256
 import imaplib
 import re
+import secrets
 import smtplib
 import ssl
 from typing import Any, Callable
@@ -471,6 +472,26 @@ class MailruMailboxAdapter:
             if len(results) >= limit:
                 break
         return results
+
+    def send_allowlisted(self, recipient: str, subject: str, text: str) -> None:
+        """A step's mail: one allowlisted recipient, counted against the daily limit."""
+        normalized = normalize_mailbox_address(recipient)
+        if normalized not in self._allowed_recipients:
+            raise PermissionError("Mail recipient is not allowlisted.")
+        request_id = sha256(f"mailru-step:{secrets.token_hex(16)}".encode("ascii")).hexdigest()
+        outbound_id = self._store.reserve_mail_outbound(
+            request_id,
+            content_hash(normalized),
+            self._settings.mailru_max_automated_emails_per_day,
+        )
+        if outbound_id is None:
+            raise RuntimeError("Daily mail limit reached.")
+        try:
+            self._send_text_email(normalized, subject, text)
+        except Exception:
+            self._complete_outbound(outbound_id, success=False)
+            raise
+        self._complete_outbound(outbound_id, success=True)
 
     def _send_proactive_email(self, external_id: str, draft: MailDraft) -> None:
         request_id = sha256(f"mailru-new:{external_id}".encode("ascii")).hexdigest()

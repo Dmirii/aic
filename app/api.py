@@ -35,6 +35,7 @@ from .task_policy import Decision, decide
 from .connectors import (
     CallableConnector,
     ConnectorRegistry,
+    MailAllowlistConnector,
     TelegramOwnerConnector,
     cbr_rates_connector,
     search_provider_connector,
@@ -515,6 +516,13 @@ def create_app(
             {"search": lambda params: remote_channels.search_mailru(params["query"])},
             lambda: remote_channels.has_adapter("mailru"),
             param_hints={"search": {"query": "короткая фраза, которую нужно найти в недавних письмах разрешённых отправителей"}},
+        )
+    )
+    connector_registry.register(
+        MailAllowlistConnector(
+            lambda recipient, subject, text: remote_channels.send_mailru(recipient, subject, text),
+            settings.mailru_allowed_recipients,
+            lambda: remote_channels.has_adapter("mailru"),
         )
     )
     artifact_store = ArtifactStore(store)
