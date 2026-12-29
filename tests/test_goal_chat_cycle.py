@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from app.api import create_app
 from app.database import SQLiteStore
 from app.settings import Settings
-from tests.template_fixtures import scheduled_model
+from tests.template_fixtures import FakeSearchProvider, scheduled_model
 from tests.test_daily_rates import CBR_XML
 
 TOKEN = "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdef"
@@ -58,6 +58,7 @@ class GoalChatCycleTests(unittest.TestCase):
     def _settings(self, *, telegram: bool) -> Settings:
         return replace(
             Settings.from_env(),
+            search_provider_id="searxng",  # the fake provider is injected below; live search stays off
             database_path=self.db,
             local_files_root=self.root / "data" / "aic-files",
             telegram_bot_token=TOKEN if telegram else None,
@@ -70,7 +71,9 @@ class GoalChatCycleTests(unittest.TestCase):
 
         store = SQLiteStore(self.db)
         store.initialize()
-        app = create_app(self._settings(telegram=telegram), store, scheduled_model())
+        app = create_app(
+            self._settings(telegram=telegram), store, scheduled_model(), search_provider=FakeSearchProvider()
+        )
         # Clock is the only thing swapped: the cycle, the policy and the API are real.
         app.state.work_cycle.clock = lambda: self.now
         client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
@@ -136,11 +139,8 @@ class GoalChatCycleTests(unittest.TestCase):
         final = client.get(f"/v1/work-items/{item['id']}").json()
         self.assertEqual((final["status"], final["approved_level"]), ("active", 3))
         self.assertEqual(final["schedule_label"], "вт в 09:00")
-        # The test app has no web-search provider, so the search step fails (no_web_connector).
-        # The later steps still run: a failed search does not stop the task today (see roadmap, open point).
-        statuses = [step["status"] for step in final["steps"]]
-        self.assertEqual(statuses[0], "failed")
-        self.assertEqual(statuses[1:], ["done"] * 2)
+        # Search, draft and send all ran in order (fake search provider, see template_fixtures).
+        self.assertEqual([step["status"] for step in final["steps"]], ["done"] * 3)
 
     def test_restart_before_approval_keeps_the_task_waiting(self) -> None:
         client, store = self._start()

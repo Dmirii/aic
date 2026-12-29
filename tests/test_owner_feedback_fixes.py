@@ -80,6 +80,11 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn('<details id="command-panel" open', self.html)
         self.assertIn('<div id="command-list"></div></details>', self.html)
 
+    def test_goal_reply_gets_approve_and_reject_buttons_that_only_fill_the_input(self) -> None:
+        self.assertIn("matchAll(/\\/(approve|reject) ([0-9a-f]{8})\\b/g)", self.html)
+        self.assertIn("$('message').value='/'+verb+' '+short+' '", self.html)
+        self.assertNotIn("requestSubmit", self.html.split("matchAll(")[1].split("}}", 1)[0])
+
     def test_skills_section_is_in_the_menu(self) -> None:
         self.assertIn('<a href="#skills-panel">09 / СКИЛЛЫ</a>', self.html)
 
