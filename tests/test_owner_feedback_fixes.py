@@ -91,7 +91,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("if(!placed){const cmds=", self.html)
 
     def test_chat_history_is_behind_one_collapsed_button(self) -> None:
-        self.assertIn('<details id="chat-history-panel" class="entry"><summary><strong>История переписки</strong>', self.html)
+        self.assertIn('<details id="chat-history-panel" class="entry"><summary class="speech-toggle">История переписки</summary>', self.html)
         start = self.html.index('id="chat-history-panel"')
         self.assertLess(self.html.index('id="chat-session-toolbar"', start), self.html.index('id="history-archive"', start))
         self.assertLess(self.html.index('id="history-archive"', start), self.html.index("</details>", start + 1200))
