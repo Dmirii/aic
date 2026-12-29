@@ -18,6 +18,8 @@ import logging
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as StepTimeout
 from datetime import datetime
 from typing import Any, Callable
 
@@ -29,6 +31,9 @@ from .task_policy import EXECUTABLE_KINDS, Decision
 logger = logging.getLogger(__name__)
 
 MAX_TICK_STEPS = 5
+# Owner decision (28.12.2026): a step time limit with a generous value, corrected later.
+# A step that runs longer is marked failed with code `step_timeout`; its late result is not recorded.
+STEP_TIMEOUT_SECONDS = 300.0
 # Earlier results given to a draft step: bounded so a long task cannot flood the model context.
 _CONTEXT_STEP_MAX = 1200
 # A step may name its result with `"output"`; later steps read it as `{name}` or `{name[field]}`.
@@ -49,9 +54,11 @@ class WorkCycle:
         connectors: ConnectorRegistry | None = None,
         artifacts: ArtifactStore | None = None,
         clock: Callable[[], datetime] | None = None,
+        step_timeout_seconds: float = STEP_TIMEOUT_SECONDS,
     ) -> None:
         self.store = store
         self.model = model
+        self.step_timeout_seconds = float(step_timeout_seconds)
         # Owner's local clock: "09:00" in a schedule means 09:00 on this machine.
         self.clock = clock or (lambda: datetime.now().astimezone())
         self.connectors = connectors if connectors is not None else ConnectorRegistry()
@@ -105,7 +112,13 @@ class WorkCycle:
             # Duration is only recorded for later analysis; no timeout is applied (owner decision 2026-12-26).
             started = time.perf_counter()
             try:
-                output = self._execute(candidate)
+                output = self._execute_with_limit(candidate)
+            except StepTimeout:
+                # The worker thread cannot be stopped; its result is dropped, so the step never completes twice.
+                self.store.fail_step(step_id, "step_timeout")
+                self._journal("work_step_failed", f"{kind}: step_timeout", candidate["work_item_id"])
+                held += 1
+                continue
             except ConnectorUnavailable as exc:
                 # Only a fixed code reaches the journal, never provider text.
                 self.store.fail_step(step_id, exc.code)
@@ -127,6 +140,16 @@ class WorkCycle:
             executed.append({"step_id": step_id, "action_kind": kind})
 
         return {"status": "ran", "executed": len(executed), "held": held, "steps": executed}
+
+    def _execute_with_limit(self, candidate: dict[str, Any]) -> str:
+        """Run one step in a worker thread and wait at most `step_timeout_seconds` for it."""
+
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="aic-step")
+        future = executor.submit(self._execute, candidate)
+        try:
+            return future.result(timeout=self.step_timeout_seconds)
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
     def _execute(self, candidate: dict[str, Any]) -> str:
         kind = candidate["action_kind"]
