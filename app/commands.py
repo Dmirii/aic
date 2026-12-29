@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .goal_service import goal_reply_text
+from .goal_service import goal_reply_text, reply_channel_var
 
 COMMAND_RE = re.compile(r"/([a-z][a-z0-9_]{0,31})(?:\s+(.*))?", re.DOTALL)
 
@@ -195,6 +195,15 @@ def build_router(
     registry = default_registry()
 
     def goal_command(channel: str, args: str) -> str:
+        # The router names mail "mail"; tasks store the mail connector's name "mailru".
+        reply = {CHANNEL_CHAT: "chat", CHANNEL_TELEGRAM: "telegram", CHANNEL_MAIL: "mailru"}.get(channel)
+        token = reply_channel_var.set(reply)
+        try:
+            return _goal_reply(channel, args)
+        finally:
+            reply_channel_var.reset(token)
+
+    def _goal_reply(channel: str, args: str) -> str:
         if goal_handler is None:
             return "Составление задач сейчас недоступно."
         return goal_reply_text(goal_handler, args)

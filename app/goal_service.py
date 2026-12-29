@@ -10,6 +10,7 @@ A goal never starts work on its own: every plan from here needs the owner's appr
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 import json
 from datetime import datetime
 from typing import Any
@@ -97,6 +98,10 @@ def goal_reply_text(handler: Any, goal: str) -> str:
     return describe_goal_result(result)
 
 
+# The channel the current `/goal` came from ("chat", "telegram" or "mailru"); set by the command router.
+reply_channel_var: ContextVar[str | None] = ContextVar("reply_channel", default=None)
+
+
 def submit_goal(
     store: Any,
     registry: Any,
@@ -123,6 +128,7 @@ def submit_goal(
         requested_level=level,
         step_budget=len(steps) + 2,
         owner_approval_required=True,
+        reply_channel=reply_channel_var.get(),
     )
     for step in steps:
         store.add_work_step(item["id"], step["title"], step["action_kind"], json.dumps(step["params"], ensure_ascii=False))
