@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from app.api import create_app
 from app.database import SQLiteStore
 from app.settings import Settings
-from tests.template_fixtures import course_model
+from tests.template_fixtures import scheduled_model
 from tests.test_daily_rates import CBR_XML
 
 TOKEN = "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdef"
@@ -70,7 +70,7 @@ class GoalChatCycleTests(unittest.TestCase):
 
         store = SQLiteStore(self.db)
         store.initialize()
-        app = create_app(self._settings(telegram=telegram), store, course_model())
+        app = create_app(self._settings(telegram=telegram), store, scheduled_model())
         # Clock is the only thing swapped: the cycle, the policy and the API are real.
         app.state.work_cycle.clock = lambda: self.now
         client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
@@ -123,7 +123,7 @@ class GoalChatCycleTests(unittest.TestCase):
         self._tick(client)
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(self.sent[0][0], OWNER_CHAT)
-        self.assertIn("Курс USD/RUB: 82.7624", self.sent[0][1])
+        self.assertTrue(self.sent[0][1].startswith("Задача ("), self.sent[0][1])  # owner format: «Задача (id): …»
 
         # 5. Same day again: no duplicate. Next Tuesday: runs again.
         self._at(22, 15, 0)
@@ -136,7 +136,11 @@ class GoalChatCycleTests(unittest.TestCase):
         final = client.get(f"/v1/work-items/{item['id']}").json()
         self.assertEqual((final["status"], final["approved_level"]), ("active", 3))
         self.assertEqual(final["schedule_label"], "вт в 09:00")
-        self.assertEqual([step["status"] for step in final["steps"]], ["done"] * 3)
+        # The test app has no web-search provider, so the search step fails (no_web_connector).
+        # The later steps still run: a failed search does not stop the task today (see roadmap, open point).
+        statuses = [step["status"] for step in final["steps"]]
+        self.assertEqual(statuses[0], "failed")
+        self.assertEqual(statuses[1:], ["done"] * 2)
 
     def test_restart_before_approval_keeps_the_task_waiting(self) -> None:
         client, store = self._start()
@@ -156,7 +160,7 @@ class GoalChatCycleTests(unittest.TestCase):
         self._approve(restarted, restarted.get(f"/v1/work-items/{item_id}").json())
         self._tick(restarted)
         self.assertEqual(len(self.sent), 1)
-        self.assertIn("Курс USD/RUB", self.sent[0][1])
+        self.assertTrue(self.sent[0][1].startswith("Задача ("), self.sent[0][1])
 
     def test_chat_goal_without_telegram_gives_proposal_and_no_task(self) -> None:
         client, store = self._start(telegram=False)

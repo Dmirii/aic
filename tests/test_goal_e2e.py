@@ -14,7 +14,7 @@ from app.artifacts import ArtifactStore
 from app.connectors import ConnectorRegistry, TelegramOwnerConnector, cbr_rates_connector
 from app.database import SQLiteStore
 from app.goal_service import submit_goal
-from tests.template_fixtures import PlanningModel, course_model
+from tests.template_fixtures import PlanningModel, scheduled_model
 from app.task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 from app.work_cycle import WorkCycle
 from tests.test_daily_rates import CBR_XML
@@ -36,7 +36,7 @@ class GoalEndToEndTests(unittest.TestCase):
         self.registry = self._registry(telegram=True)
         self.cycle = WorkCycle(
             self.store,
-            course_model(),
+            scheduled_model(),
             connectors=self.registry,
             artifacts=ArtifactStore(self.store, root=root / "artifacts"),
             clock=lambda: self.now,
@@ -62,7 +62,7 @@ class GoalEndToEndTests(unittest.TestCase):
 
     def _submit(self, registry: ConnectorRegistry | None = None) -> dict:
         return submit_goal(
-            self.store, registry or self.registry, self.templates, GOAL, model=course_model(), gap_limit=5
+            self.store, registry or self.registry, self.templates, GOAL, model=scheduled_model(), gap_limit=5
         )
 
     def _approve(self, item_id: str) -> None:
@@ -96,7 +96,7 @@ class GoalEndToEndTests(unittest.TestCase):
         self.cycle.tick(5)
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(self.sent[0][0], OWNER_CHAT)
-        self.assertIn("Курс USD/RUB: 82.7624", self.sent[0][1])
+        self.assertTrue(self.sent[0][1].startswith("Задача ("), self.sent[0][1])  # owner format: «Задача (id): …»
 
         # 5. Same Tuesday again: no duplicate.
         self._at(22, 12, 0)

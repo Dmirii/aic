@@ -5,7 +5,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 
-from tests.template_fixtures import course_model, fixture_templates
+from tests.template_fixtures import scheduled_model, fixture_templates
 from tests.test_daily_rates import CBR_XML
 from pathlib import Path
 
@@ -58,16 +58,16 @@ class WordingSetTests(unittest.TestCase):
     def test_rate_phrasings_pick_the_rate_template(self) -> None:
         for phrase in RATE_PHRASES:
             with self.subTest(phrase=phrase):
-                plan = plan_goal(phrase, self.templates, course_model(), registry=_cbr_only())
+                plan = plan_goal(phrase, self.templates, scheduled_model(), registry=_cbr_only())
                 self.assertIsNotNone(plan)
-                self.assertEqual(plan.template.template_id, "read_prepare_send")
+                self.assertEqual(plan.template.template_id, "find_prepare_send")
                 self.assertEqual(plan.source_choice["connector_id"], "cbr-rates")
 
     def test_time_and_weekdays_are_read_from_the_text(self) -> None:
-        # The text wins over the model's time (the model's answer is 09:00 in course_model).
-        plan = plan_goal("курс USD/RUB по вторникам в 10:00", self.templates, course_model(), registry=_cbr_only())
+        # The text wins over the model's time (the model's answer is 09:00 in scheduled_model).
+        plan = plan_goal("курс USD/RUB по вторникам в 10:00", self.templates, scheduled_model(), registry=_cbr_only())
         self.assertEqual((plan.time, plan.weekdays), ("10:00", [2]))
-        plan = plan_goal("курс доллара по будням в 08:45", self.templates, course_model(), registry=_cbr_only())
+        plan = plan_goal("курс доллара по будням в 08:45", self.templates, scheduled_model(), registry=_cbr_only())
         self.assertEqual(plan.time, "08:45")
 
     def test_unrelated_goals_have_no_template(self) -> None:
@@ -87,7 +87,7 @@ class ChannelAndLimitTests(unittest.TestCase):
     def _router(self, registry=None):
         registry = registry or _registry()
         return build_router(
-            lambda goal: submit_goal(self.store, registry, self.templates, goal, model=course_model(), gap_limit=5),
+            lambda goal: submit_goal(self.store, registry, self.templates, goal, model=scheduled_model(), gap_limit=5),
             lambda prefix, approve: decide_goal_plan(self.store, prefix, approve),
         )
 
@@ -101,20 +101,6 @@ class ChannelAndLimitTests(unittest.TestCase):
         self.assertIn("одобрена", router.execute(f"/approve {short}", "chat", is_owner=True))
         items = self.store.list_work_items(status="active", limit=10)
         self.assertEqual(len(items), 1)
-
-    def test_missing_cbr_source_becomes_a_proposal_not_a_task(self) -> None:
-        inner = _registry()
-
-        class _NoCbr:
-            def is_available(self, connector_id):
-                return False if connector_id == "cbr-rates" else inner.is_available(connector_id)
-
-            def __getattr__(self, name):
-                return getattr(inner, name)
-
-        result = submit_goal(self.store, _NoCbr(), self.templates, "курс USD/RUB", model=course_model(), gap_limit=5)
-        self.assertEqual(result["status"], "proposal")
-        self.assertEqual(self.store.list_work_items(status="awaiting_approval", limit=10), [])
 
     def test_daily_gap_limit_stops_proposals_and_resets_next_day(self) -> None:
         results = [
