@@ -85,6 +85,17 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("$('message').value='/'+verb+' '+short+' '", self.html)
         self.assertNotIn("requestSubmit", self.html.split("matchAll(")[1].split("}}", 1)[0])
 
+    def test_command_buttons_sit_where_the_command_is_first_written_without_duplicates(self) -> None:
+        # Owner decision 2026-12-29: one set of buttons, placed at the first mention of the command.
+        self.assertIn("const cmdLine=/^\\s*(?:Одобрить|Отменить|Отклонить):\\s*\\/(approve|reject)\\s+([0-9a-f]{8})\\s*$/", self.html)
+        self.assertIn("if(!placed){const cmds=", self.html)
+
+    def test_chat_history_is_behind_one_collapsed_button(self) -> None:
+        self.assertIn('<details id="chat-history-panel" class="entry"><summary><strong>История переписки</strong>', self.html)
+        start = self.html.index('id="chat-history-panel"')
+        self.assertLess(self.html.index('id="chat-session-toolbar"', start), self.html.index('id="history-archive"', start))
+        self.assertLess(self.html.index('id="history-archive"', start), self.html.index("</details>", start + 1200))
+
     def test_skills_section_is_in_the_menu(self) -> None:
         self.assertIn('<a href="#skills-panel">09 / СКИЛЛЫ</a>', self.html)
 
