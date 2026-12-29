@@ -109,7 +109,8 @@ class JokeTemplateEndToEndTests(unittest.TestCase):
         # Saturday 09:00: search and draft run; the send waits for its own one-time approval.
         self._at(26, 9, 0)
         self.cycle.tick(5)
-        self.assertEqual(self.search_queries, ["свежие смешные анекдоты"])
+        self.assertEqual(len(self.search_queries), 1)
+        self.assertIn("анекдот", self.search_queries[0])  # the topic comes from the goal text (rules fallback)
         self.assertEqual(self.sent, [])
         send_approval = next(
             a for a in self.store.get_work_item(item_id)["pending_approvals"] if a["kind"] == "action"

@@ -21,7 +21,7 @@ DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates" / "tas
 
 _ID_RE = re.compile(r"[a-z][a-z0-9_]{2,47}")
 _TIME_RE = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
-_TOP_KEYS = frozenset({"id", "title", "keywords", "schedule_default_time", "default_topic", "steps"})
+_TOP_KEYS = frozenset({"id", "title", "keywords", "schedule_default_time", "default_topic", "generic", "steps"})
 # A step may use {goal_topic}; the planner fills it from the model's topic or from default_topic.
 _MAX_STEPS = 10
 
@@ -41,6 +41,7 @@ class TaskTemplate:
     schedule_default_time: str | None
     steps: tuple[TemplateStep, ...]
     default_topic: str | None = None
+    generic: bool = False  # a shared shape for any goal; the rules fallback tries it last
 
 
 def _parse_template(data: Any, source: str) -> TaskTemplate:
@@ -68,6 +69,9 @@ def _parse_template(data: Any, source: str) -> TaskTemplate:
     topic = data.get("default_topic")
     if topic is not None and (not isinstance(topic, str) or not 1 <= len(topic.strip()) <= 120 or "{" in topic or "}" in topic):
         raise ValueError(f"{source}: default_topic must be 1-120 characters without braces.")
+    generic = data.get("generic", False)
+    if not isinstance(generic, bool):
+        raise ValueError(f"{source}: generic must be true or false.")
     raw_steps = data.get("steps")
     if not isinstance(raw_steps, list) or not 1 <= len(raw_steps) <= _MAX_STEPS:
         raise ValueError(f"{source}: a template needs 1-{_MAX_STEPS} steps.")
@@ -92,6 +96,7 @@ def _parse_template(data: Any, source: str) -> TaskTemplate:
         default_time,
         tuple(steps),
         topic.strip() if isinstance(topic, str) else None,
+        generic,
     )
 
 

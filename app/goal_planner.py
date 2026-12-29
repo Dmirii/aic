@@ -114,13 +114,28 @@ def _validated_model_choice(data: dict[str, Any] | None, templates: dict[str, Ta
     return {"template": template_id, "time": time, "weekdays": weekdays, "topic": topic.strip() if topic else None}
 
 
-def _rules_choice(goal: str, templates: dict[str, TaskTemplate]) -> TaskTemplate | None:
+def _rules_choice(goal: str, templates: dict[str, TaskTemplate]) -> tuple[TaskTemplate, str] | None:
+    """Return (template, matched keyword). Specific templates are tried before generic ones."""
+
     lowered = goal.lower()
-    for template_id in sorted(templates):
-        template = templates[template_id]
-        if any(keyword in lowered for keyword in template.keywords):
-            return template
+    ordered = sorted(templates.values(), key=lambda t: (t.generic, t.template_id))
+    for template in ordered:
+        for keyword in template.keywords:
+            if keyword in lowered:
+                return template, keyword
     return None
+
+
+def _rules_topic(goal: str, keywords: tuple[str, ...]) -> str | None:
+    """Topic for the rules fallback: the goal text without the trigger words and a clock time."""
+
+    text = goal
+    for keyword in keywords:
+        text = re.sub(re.escape(keyword), " ", text, flags=re.IGNORECASE)
+    text = _TIME_IN_TEXT.sub(" ", text)
+    text = re.sub(r"\s+", " ", text).strip(" ,.;:")
+    text = re.sub(r"^и\s+", "", text, flags=re.IGNORECASE)  # "найди и пришли X" -> "X"
+    return text[:MAX_TOPIC_CHARS] or None
 
 
 def plan_goal(goal: str, templates: dict[str, TaskTemplate], model: Any = None) -> GoalPlan | None:
@@ -136,16 +151,17 @@ def plan_goal(goal: str, templates: dict[str, TaskTemplate], model: Any = None) 
         topic = choice["topic"]
         source = "model"
     else:
-        template = _rules_choice(goal, templates)
-        if template is None:
+        matched = _rules_choice(goal, templates)
+        if matched is None:
             return None
+        template, _keyword = matched
         time = text_time or template.schedule_default_time
         weekdays = text_weekdays
-        topic = None
+        topic = _rules_topic(goal, template.keywords)
         source = "rules"
     if time is None:
         weekdays = None  # a day rule needs a start time
-    # Topic order: the model's topic, then the template's default, then the goal text itself.
+    # Topic order: the model's topic, then the rules topic, then the template's default, then the goal text.
     topic = topic or template.default_topic or goal.strip()[:MAX_TOPIC_CHARS] or None
     return GoalPlan(template=template, time=time, weekdays=weekdays, source=source, topic=topic)
 

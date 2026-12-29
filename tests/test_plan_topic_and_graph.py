@@ -20,8 +20,15 @@ class TemplateFileTests(unittest.TestCase):
         self.assertNotIn("joke_owner", templates)
         self.assertIn("find_prepare_send", templates)
         template = templates["find_prepare_send"]
-        self.assertEqual(template.default_topic, "свежие смешные анекдоты")
+        self.assertTrue(template.generic)
+        self.assertIsNone(template.default_topic)
         self.assertEqual([s.action_kind for s in template.steps], ["web.search", "draft.write_internal", "connector.call"])
+
+    def test_shared_template_names_no_topic(self) -> None:
+        # The shared shape must not be about one subject: no topic words in the file.
+        text = (DEFAULT_TEMPLATES_DIR / "find_prepare_send.json").read_text(encoding="utf-8").lower()
+        for word in ("анекдот", "шутк", "погод", "курс", "афиш"):
+            self.assertNotIn(word, text)
 
     def test_default_topic_must_not_contain_braces(self) -> None:
         data = json.loads((DEFAULT_TEMPLATES_DIR / "find_prepare_send.json").read_text(encoding="utf-8"))
@@ -75,10 +82,14 @@ class PlannerTopicTests(unittest.TestCase):
                 choice = _validated_model_choice({"template": "find_prepare_send", "topic": bad}, self.templates)
                 self.assertIsNone(choice["topic"])
 
-    def test_rules_fallback_uses_the_default_topic(self) -> None:
-        plan = plan_goal("пришли анекдот владельцу", self.templates, model=None)
+    def test_rules_fallback_takes_the_topic_from_the_goal_text(self) -> None:
+        plan = plan_goal("найди и пришли владельцу новости про погоду", self.templates, model=None)
         self.assertEqual(plan.template.template_id, "find_prepare_send")
-        self.assertEqual(plan.topic, "свежие смешные анекдоты")
+        self.assertEqual(plan.topic, "владельцу новости про погоду")
+
+    def test_specific_template_wins_over_the_generic_one(self) -> None:
+        plan = plan_goal("найди курс доллара и пришли", self.templates, model=None)
+        self.assertEqual(plan.template.template_id, "usd_rub_rate")
 
     def test_fill_topic_only_touches_the_token(self) -> None:
         filled = _fill_topic({"query": "{goal_topic}", "max_results": 5}, "котики")
