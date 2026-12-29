@@ -24,7 +24,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from .artifacts import ArtifactStore
-from .connectors import _PLACEHOLDER_RE, SEND_ROLE, ConnectorRegistry, ConnectorUnavailable
+from .connectors import _PLACEHOLDER_RE, SEND_ACTION, SEND_ROLE, ConnectorRegistry, ConnectorUnavailable
 from .database import SQLiteStore
 from .task_policy import EXECUTABLE_KINDS, Decision
 
@@ -34,6 +34,11 @@ MAX_TICK_STEPS = 5
 # Owner decision (28.12.2026): a step time limit with a generous value, corrected later.
 # A step that runs longer is marked failed with code `step_timeout`; its late result is not recorded.
 STEP_TIMEOUT_SECONDS = 300.0
+# Owner decision (28.12.2026, third review): a failed source read is retried three times,
+# after 20 min, 40 min and 1 h. Then the task is paused for the owner.
+SOURCE_RETRY_DELAYS_SECONDS = (20 * 60, 40 * 60, 60 * 60)
+# Only transient provider failures are retried; configuration problems fail at once.
+SOURCE_RETRY_CODES = frozenset({"connector_unavailable", "connector_failed", "web_search_failed"})
 # Earlier results given to a draft step: bounded so a long task cannot flood the model context.
 _CONTEXT_STEP_MAX = 1200
 # A step may name its result with `"output"`; later steps read it as `{name}` or `{name[field]}`.
@@ -120,6 +125,11 @@ class WorkCycle:
                 held += 1
                 continue
             except ConnectorUnavailable as exc:
+                # A failed source read is retried on a schedule; anything else fails the step at once.
+                if self._is_source_read(candidate) and exc.code in SOURCE_RETRY_CODES:
+                    self._handle_source_failure(candidate, exc.code)
+                    held += 1
+                    continue
                 # Only a fixed code reaches the journal, never provider text.
                 self.store.fail_step(step_id, exc.code)
                 self._journal("work_step_failed", f"{kind}: {exc.code}", candidate["work_item_id"])
@@ -140,6 +150,55 @@ class WorkCycle:
             executed.append({"step_id": step_id, "action_kind": kind})
 
         return {"status": "ran", "executed": len(executed), "held": held, "steps": executed}
+
+    def _is_source_read(self, candidate: dict[str, Any]) -> bool:
+        """Reads only: a send is never repeated automatically, so it can not be retried."""
+
+        kind = candidate["action_kind"]
+        if kind in {"source.read_connector", "web.search"}:
+            return True
+        if kind != "connector.call":
+            return False
+        params = _load_params(candidate)
+        role = self.connectors.action_role_for(params.get("connector_id"), params.get("action"))
+        return role is not None and role != SEND_ROLE
+
+    def _handle_source_failure(self, candidate: dict[str, Any], code: str) -> None:
+        """Schedule the next retry (20 min, 40 min, 1 h). After the third retry, pause the task and tell the owner."""
+
+        step_id = candidate["step_id"]
+        kind = candidate["action_kind"]
+        outcome = self.store.hold_step_for_retry(step_id, SOURCE_RETRY_DELAYS_SECONDS)
+        if outcome["action"] == "retry":
+            minutes = outcome["delay_seconds"] // 60
+            self._journal(
+                "work_step_retry",
+                f"{kind}: {code}; повтор {outcome['attempt']} из {outcome['of']} через {minutes} мин",
+                candidate["work_item_id"],
+            )
+            return
+        if outcome["action"] != "paused":
+            return
+        self._journal("work_step_failed", f"{kind}: source_unavailable; повторы исчерпаны", candidate["work_item_id"])
+        self._journal("work_item_paused", "source_unavailable: задача на паузе до разбора владельцем", candidate["work_item_id"])
+        self._notify_owner(
+            candidate["work_item_id"],
+            f"Источник не отвечает после трёх повторов («{candidate['step_title']}»). "
+            "Задача на паузе, решение за вами: возобновите её в дашборде.",
+        )
+
+    def _notify_owner(self, work_item_id: str, text: str) -> bool:
+        """Message to the owner's own Telegram chat. Fixed text only; provider errors stay out."""
+
+        chat_id = self.connectors.owner_chat_id("telegram-owner")
+        if chat_id is None:
+            return False
+        try:
+            self.connectors.run("telegram-owner", SEND_ACTION, {"chat_id": chat_id, "text": f"Задача ({work_item_id[:8]}): {text}"})
+        except ConnectorUnavailable:
+            self._journal("work_step_failed", "owner_notice: connector_unavailable", work_item_id)
+            return False
+        return True
 
     def _execute_with_limit(self, candidate: dict[str, Any]) -> str:
         """Run one step in a worker thread and wait at most `step_timeout_seconds` for it."""
