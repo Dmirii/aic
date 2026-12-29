@@ -68,6 +68,24 @@ SCHEDULED_CHOICE = {
 }
 
 
+class FakeSearchProvider:
+    """A search provider with one result. The web.search step reaches it through the normal connector path."""
+
+    provider_id = "searxng"
+
+    def is_available(self) -> bool:
+        return True
+
+    def close(self) -> None:
+        pass
+
+    def search(self, request):
+        from app.search_provider import SearchResponse, SearchResult
+
+        result = SearchResult(title="Курс USD/RUB", url="https://www.cbr.ru/", snippet="Курс на сегодня: 82.7624")
+        return SearchResponse(provider_id=self.provider_id, results=(result,))
+
+
 class QuoteDrafter:
     """Stands in for the drafting model. It writes only the rate it finds in the task's data."""
 

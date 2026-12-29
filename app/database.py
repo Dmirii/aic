@@ -3106,6 +3106,12 @@ class SQLiteStore:
                       AND (s.action_kind IN ({kind_marks}) OR s.action_kind LIKE 'self.%')
                       AND s.id NOT IN ({skip_marks})
                       AND (s.retry_after IS NULL OR s.retry_after <= ?)
+                      -- Steps of a task run in order: a step waits until every earlier step is done.
+                      -- Without this a second tick could write a file before its draft exists (2026-12-29).
+                      AND NOT EXISTS (
+                          SELECT 1 FROM work_steps p
+                          WHERE p.work_item_id = s.work_item_id AND p.position < s.position AND p.status != 'done'
+                      )
                       {schedule_clause}
                     ORDER BY i.priority DESC, i.created_at, s.position LIMIT 1""",
                 (*kinds, *skip, _now(), *schedule_args),

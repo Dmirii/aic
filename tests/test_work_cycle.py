@@ -146,15 +146,16 @@ class WorkCycleEvalTests(unittest.TestCase):
         self.assertEqual(model.calls, 0)
         self.assertEqual(self.store.get_work_item(item_id)["steps_used"], 0)
 
-    def test_e6_model_failure_fails_one_step_and_cycle_continues(self) -> None:
+    def test_e6_model_failure_fails_one_step_and_the_rest_of_the_task_waits(self) -> None:
+        # Steps run in order: a later step never runs before an earlier one is done (2026-12-29).
         item_id = self._aic_item(
             [("Черновик", "draft.write_internal"), ("Журнал", "journal.write")]
         )
         self.store.set_work_cycle_enabled(True)
         result = WorkCycle(self.store, FakeModel(fail=True)).tick(5)
-        self.assertEqual(result["executed"], 1)
+        self.assertEqual(result["executed"], 0)
         statuses = [step["status"] for step in self.store.get_work_item(item_id)["steps"]]
-        self.assertEqual(statuses, ["failed", "done"])
+        self.assertEqual(statuses, ["failed", "pending"])
         self.assertIn("work_step_failed", self._journal_text())
 
     def test_e7_kill_switch_disables_cycle_and_pauses_active_items(self) -> None:

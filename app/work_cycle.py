@@ -422,14 +422,19 @@ def _optional_params(candidate: dict[str, Any]) -> dict[str, Any]:
     return params if isinstance(params, dict) else {}
 
 
-def _strip_code_fence(text: str) -> str:
-    """A model often wraps a file in a code fence; the file itself must not contain it."""
+_FENCE_RE = re.compile(r"```[^\n]*\n(.*?)\n?```", re.S)
 
-    if text.startswith("```"):
-        lines = text.split("\n")[1:]
-        if lines and lines[-1].strip() == "```":
-            lines = lines[:-1]
-        return "\n".join(lines).strip() + "\n"
+
+def _strip_code_fence(text: str) -> str:
+    """A model often wraps a file in a code fence, sometimes after an introduction line.
+
+    The file is the fenced block when there is one; the words around it are not file content.
+    Without a fence the text is taken as it is.
+    """
+
+    match = _FENCE_RE.search(text)
+    if match is not None:
+        return match.group(1).strip() + "\n"
     return text
 
 

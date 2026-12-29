@@ -11,10 +11,10 @@ from datetime import datetime
 from pathlib import Path
 
 from app.artifacts import ArtifactStore
-from app.connectors import ConnectorRegistry, TelegramOwnerConnector, cbr_rates_connector
+from app.connectors import ConnectorRegistry, TelegramOwnerConnector, cbr_rates_connector, search_provider_connector
 from app.database import SQLiteStore
 from app.goal_service import submit_goal
-from tests.template_fixtures import PlanningModel, scheduled_model
+from tests.template_fixtures import FakeSearchProvider, PlanningModel, scheduled_model
 from app.task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 from app.work_cycle import WorkCycle
 from tests.test_daily_rates import CBR_XML
@@ -46,6 +46,7 @@ class GoalEndToEndTests(unittest.TestCase):
     def _registry(self, *, telegram: bool) -> ConnectorRegistry:
         registry = ConnectorRegistry()
         registry.register(cbr_rates_connector(lambda url: CBR_XML))
+        registry.register(search_provider_connector(FakeSearchProvider()))
         if telegram:
             registry.register(
                 TelegramOwnerConnector(
