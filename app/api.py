@@ -25,6 +25,7 @@ from .database import SQLiteStore
 from .image_command import image_text_reply
 from .task_control import session_command_text, task_command_text
 from .commands import CHANNEL_CHAT, KNOWN_CHANNELS, build_router
+from .mailru_command import mail_search_reply
 from .goal_service import decide_goal_plan, submit_goal
 from .model_provider import ModelProvider
 from .task_templates import DEFAULT_TEMPLATES_DIR, load_templates
@@ -458,7 +459,13 @@ def create_app(
     def session_handler(name: str, channel: str, args: str, session_id: str) -> str:
         return session_command_text(store, name, channel, args, session_id)
 
-    command_router = build_router(goal_handler, decide_handler, image_handler, task_handler, session_handler)
+    def mail_handler(query: str) -> str:
+        """Owner's read-only `/mailru` search (app/mailru_command.py)."""
+        return mail_search_reply(query, remote_channels.search_mailru)
+
+    command_router = build_router(
+        goal_handler, decide_handler, image_handler, task_handler, session_handler, mail_handler=mail_handler
+    )
     remote_channels = RemoteChannelService(
         settings, store, orchestrator, image_search=image_search, command_router=command_router
     )

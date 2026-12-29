@@ -83,7 +83,7 @@ CommandHandler = Callable[[str, str], str]
 UNKNOWN_COMMAND_REPLY = "Такой команды нет. Список команд: /help"
 OWNER_ONLY_REPLY = "Эта команда доступна только владельцу."
 # Owner decision 2026-12-26: task control and project commands are owner-only; participants get /help, /goal, /image.
-OWNER_ONLY_COMMANDS = frozenset({"approve", "reject", "pause", "resume", "retry", "cancel", "stop", "tasks", "project", "progress"})
+OWNER_ONLY_COMMANDS = frozenset({"approve", "reject", "pause", "resume", "retry", "cancel", "stop", "tasks", "project", "progress", "mailru"})
 
 
 class CommandRouter:
@@ -183,6 +183,7 @@ def build_router(
     image_handler: Callable[[str, str], str] | None = None,
     task_handler: Callable[[str, str], str] | None = None,
     session_handler: Callable[[str, str, str | None, str], str] | None = None,
+    mail_handler: Callable[[str], str] | None = None,
 ) -> CommandRouter:
     """The one router for the application. `goal_handler` is the planner (None = planning off).
 
@@ -221,6 +222,11 @@ def build_router(
             return None
         return image_handler(channel, args)
 
+    def mail_command(channel: str, args: str) -> str:
+        if mail_handler is None:
+            return "Почта Mail.ru сейчас не настроена."
+        return mail_handler(args)
+
     def session_command(name: str) -> Callable[[str, str, str | None], str]:
         def run(channel: str, args: str, session_id: str | None) -> str:
             if session_handler is None or session_id is None:
@@ -242,6 +248,7 @@ def build_router(
             "retry": task_command("retry"),
             "cancel": task_command("cancel"),
             "stop": task_command("stop"),
+            "mailru": mail_command,
         },
         {"project": session_command("project"), "progress": session_command("progress")},
     )
@@ -256,6 +263,15 @@ def default_registry() -> CommandRegistry:
             usage="/help [команда]",
             example="/help goal",
             channels=frozenset({CHANNEL_CHAT, CHANNEL_TELEGRAM, CHANNEL_MAIL}),
+        )
+    )
+    registry.register(
+        CommandSpec(
+            "mailru",
+            "поиск в недавних письмах разрешённых отправителей (только чтение, без модели)",
+            usage="/mailru <фраза>",
+            example="/mailru оплата",
+            channels=frozenset({CHANNEL_CHAT}),
         )
     )
     registry.register(
