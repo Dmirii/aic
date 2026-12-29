@@ -503,10 +503,11 @@ def create_app(
     connector_registry.register(
         CallableConnector(
             "mailru",
-            "Mail.ru (только поиск)",
+            "Почта Mail.ru (только поиск по разрешённым отправителям, только текст)",
             "source",
             {"search": lambda params: remote_channels.search_mailru(params["query"])},
             lambda: remote_channels.has_adapter("mailru"),
+            param_hints={"search": {"query": "короткая фраза, которую нужно найти в недавних письмах разрешённых отправителей"}},
         )
     )
     artifact_store = ArtifactStore(store)
