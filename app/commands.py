@@ -287,6 +287,16 @@ def default_registry() -> CommandRegistry:
         CommandSpec("project", "выбрать задачу для этого чата", frozenset({CHANNEL_CHAT}), usage="/project <номер из /tasks>", example="/project 2")
     )
     registry.register(CommandSpec("progress", "ход выбранной задачи и её шаги", frozenset({CHANNEL_CHAT}), usage="/progress", example="/progress"))
+    # No global handler: the orchestrator answers /skill itself, so the command stays chat-only.
+    registry.register(
+        CommandSpec(
+            "skill",
+            "ответить с выбранным скиллом на один запрос",
+            frozenset({CHANNEL_CHAT}),
+            usage="/skill <имя> <запрос>",
+            example="/skill web-developer сделай страницу о кофейне",
+        )
+    )
     for name, description, usage, example in (
         ("tasks", "список открытых задач и их статус", "/tasks", "/tasks"),
         ("pause", "приостановить задачу по номеру из /tasks", "/pause <номер>", "/pause 2"),

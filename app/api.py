@@ -402,6 +402,7 @@ def create_app(
     search_provider: SearchProvider | None = None,
     page_fetcher: PageFetcher | None = None,
     yandex_access: YandexDataAccess | None = None,
+    skill_store: SkillStore | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or SQLiteStore(settings.database_path)
@@ -429,7 +430,7 @@ def create_app(
         if search_provider is not None or page_fetcher is not None:
             raise ValueError("A search provider or fetcher cannot be injected while web search is disabled.")
         research_workflow = None
-    orchestrator = Orchestrator(settings, store, model_provider, research_workflow=research_workflow)
+    orchestrator = Orchestrator(settings, store, model_provider, research_workflow=research_workflow, skill_store=skill_store)
     task_runner = TaskRunner(store, orchestrator.scheduler)
     image_search = None
     if search_provider is not None and getattr(search_provider, "provider_id", None) == "searxng":
@@ -1799,4 +1800,5 @@ def create_app(
     return app
 
 
-app = create_app()
+# The running application enables skills in chat; tests create apps without automatic skill choice.
+app = create_app(skill_store=SkillStore())
