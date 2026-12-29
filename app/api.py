@@ -24,7 +24,7 @@ from .channels import Channel
 from .database import SQLiteStore
 from .image_command import image_text_reply
 from .task_control import session_command_text, task_command_text
-from .commands import CHANNEL_CHAT, build_router
+from .commands import CHANNEL_CHAT, KNOWN_CHANNELS, build_router
 from .goal_service import decide_goal_plan, submit_goal
 from .model_provider import ModelProvider
 from .task_templates import DEFAULT_TEMPLATES_DIR, load_templates
@@ -1680,6 +1680,13 @@ def create_app(
         return Response(status_code=204)
 
     skill_store = SkillStore()
+
+    @app.get("/v1/commands")
+    def list_commands(channel: str = Query(default=CHANNEL_CHAT)) -> list[dict[str, Any]]:
+        # The dashboard is the owner's loopback interface, so it sees every command of the channel.
+        if channel not in KNOWN_CHANNELS:
+            raise HTTPException(status_code=422, detail="Unknown channel.")
+        return command_router.describe(channel, is_owner=True)
 
     @app.get("/v1/skills")
     def list_skills() -> list[dict[str, str]]:
