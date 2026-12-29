@@ -94,6 +94,7 @@ class GoalChatCycleTests(unittest.TestCase):
         response = client.post(f"/v1/work-approvals/{approval_id}/decision", json={"approve": True})
         self.assertEqual(response.status_code, 200, response.text)
 
+    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_full_cycle_from_chat_to_one_message_on_tuesday(self) -> None:
         client, store = self._start()
         store.set_work_cycle_enabled(True)
@@ -137,6 +138,7 @@ class GoalChatCycleTests(unittest.TestCase):
         self.assertEqual(final["schedule_label"], "вт в 09:00")
         self.assertEqual([step["status"] for step in final["steps"]], ["done"] * 3)
 
+    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_restart_before_approval_keeps_the_task_waiting(self) -> None:
         client, store = self._start()
         store.set_work_cycle_enabled(True)

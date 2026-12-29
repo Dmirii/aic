@@ -8,18 +8,8 @@
 
 ## Формат
 
-```json
-{
-  "id": "usd_rub_rate",
-  "title": "Курс USD/RUB по данным ЦБ РФ",
-  "keywords": ["usd", "доллар", "usd/rub"],
-  "schedule_default_time": "09:00",
-  "steps": [
-    {"title": "Найти курс USD/RUB (ЦБ РФ)", "action_kind": "source.read_connector",
-     "params": {"connector_id": "cbr-rates", "action": "rate", "currency": "USD"}}
-  ]
-}
-```
+Пример курса удалён: шаблон курса USD/RUB убран как частный (решение владельца, 28.12.2026). Курс пойдёт через общий путь.
+
 
 | Поле | Правило |
 |---|---|

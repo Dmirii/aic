@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from app.connectors import ConnectorRegistry
+from tests.template_fixtures import fixture_templates
 from app.goal_planner import _validated_model_choice, _fill_topic, plan_goal
 from app.task_policy import Decision, decide
 from app.task_templates import DEFAULT_TEMPLATES_DIR, TaskTemplate, _parse_template, load_templates
@@ -88,8 +89,8 @@ class PlannerTopicTests(unittest.TestCase):
         self.assertEqual(plan.topic, "владельцу новости про погоду")
 
     def test_specific_template_wins_over_the_generic_one(self) -> None:
-        plan = plan_goal("найди курс доллара и пришли", self.templates, model=None)
-        self.assertEqual(plan.template.template_id, "usd_rub_rate")
+        plan = plan_goal("найди курс доллара и пришли", fixture_templates(), model=None)
+        self.assertEqual(plan.template.template_id, "rate_probe")
 
     def test_fill_topic_only_touches_the_token(self) -> None:
         filled = _fill_topic({"query": "{goal_topic}", "max_results": 5}, "котики")

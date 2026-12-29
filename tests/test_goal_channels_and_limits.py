@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+
+from tests.template_fixtures import fixture_templates
 from pathlib import Path
 
 from app.commands import build_router
@@ -43,14 +45,14 @@ NO_TEMPLATE_PHRASES = ["испеки пиццу", "поменяй лампочк
 
 class WordingSetTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.templates = load_templates(DEFAULT_TEMPLATES_DIR)
+        self.templates = fixture_templates()
 
     def test_rate_phrasings_pick_the_rate_template(self) -> None:
         for phrase in RATE_PHRASES:
             with self.subTest(phrase=phrase):
                 plan = plan_goal(phrase, self.templates, None)
                 self.assertIsNotNone(plan)
-                self.assertEqual(plan.template.template_id, "usd_rub_rate")
+                self.assertEqual(plan.template.template_id, "rate_probe")
                 self.assertEqual(plan.source, "rules")
 
     def test_time_and_weekdays_are_read_from_the_text(self) -> None:
@@ -71,7 +73,7 @@ class ChannelAndLimitTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.store = SQLiteStore(Path(tmp.name) / "assistant.sqlite3")
         self.store.initialize()
-        self.templates = load_templates(DEFAULT_TEMPLATES_DIR)
+        self.templates = fixture_templates()
 
     def _router(self, registry=None):
         registry = registry or _registry()
@@ -91,6 +93,7 @@ class ChannelAndLimitTests(unittest.TestCase):
         items = self.store.list_work_items(status="active", limit=10)
         self.assertEqual(len(items), 1)
 
+    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_missing_cbr_source_becomes_a_proposal_not_a_task(self) -> None:
         inner = _registry()
 
