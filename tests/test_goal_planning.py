@@ -81,10 +81,16 @@ class PlanningTests(unittest.TestCase):
         self.assertEqual(plan.template.template_id, "rate_probe")
         self.assertEqual((plan.time, plan.weekdays, plan.source), ("09:00", [2], "model"))
 
-    def test_valid_model_choice_is_used(self) -> None:
+    def test_valid_model_choice_is_used_when_the_goal_states_no_schedule(self) -> None:
         reply = '{"template": "rate_probe", "time": "18:30", "weekdays": [5, 1]}'
-        plan = plan_goal(GOAL, self.templates, _Model(reply))
+        plan = plan_goal("курс доллара", self.templates, _Model(reply))
         self.assertEqual((plan.time, plan.weekdays, plan.source), ("18:30", [1, 5], "model"))
+
+    def test_schedule_written_in_the_goal_beats_the_model(self) -> None:
+        # "во вторник в 10:00" is fixed data; a different model answer must not change it.
+        reply = '{"template": "rate_probe", "time": "18:30", "weekdays": [5, 1]}'
+        plan = plan_goal("курс доллара во вторник в 10:00", self.templates, _Model(reply))
+        self.assertEqual((plan.time, plan.weekdays, plan.source), ("10:00", [2], "model"))
 
     def test_bad_model_answers_give_no_plan(self) -> None:
         # AIC works through the model (owner decision, 28.12.2026): no valid answer, no plan.

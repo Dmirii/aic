@@ -124,8 +124,10 @@ def plan_goal(goal: str, templates: dict[str, TaskTemplate], model: Any = None) 
     if choice is None:
         return None
     template = templates[choice["template"]]
-    time = choice["time"] or _time_from_text(goal) or template.schedule_default_time
-    weekdays = choice["weekdays"] if choice["weekdays"] is not None else _weekdays_from_text(goal)
+    # Schedule words written in the goal are fixed data ("вторник" = 2, "10:00" = 10:00) and win.
+    # The model's time and weekdays are used only when the goal does not state them.
+    time = _time_from_text(goal) or choice["time"] or template.schedule_default_time
+    weekdays = _weekdays_from_text(goal) or choice["weekdays"]
     if time is None:
         weekdays = None  # a day rule needs a start time
     # Topic order: the model's topic, then the template's default, then the goal text itself.
