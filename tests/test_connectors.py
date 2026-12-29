@@ -288,7 +288,7 @@ class ConnectorApiTests(unittest.TestCase):
         async def scenario(client) -> None:
             connectors = (await client.get("/v1/connectors")).json()["connectors"]
             self.assertEqual(
-                {c["connector_id"] for c in connectors}, {"yandex-mail", "yandex-disk", "mailru", "mailru-send", "cbr-rates"}
+                {c["connector_id"] for c in connectors}, {"yandex-mail", "yandex-disk", "mailru", "mailru-send", "cbr-rates", "local-chat"}
             )
             for row in connectors:
                 self.assertNotIn("host", str(row).lower())

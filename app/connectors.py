@@ -160,6 +160,12 @@ class ConnectorRegistry:
         except Exception:  # noqa: BLE001
             return False
 
+    def owner_mail_recipient(self, connector_id: str | None) -> str | None:
+        """The owner's own mail address on a mail channel; None when it is not set."""
+
+        connector = self._connectors.get(connector_id or "")
+        return getattr(connector, "owner_recipient", None)
+
     def owner_chat_id(self, connector_id: str | None) -> int | None:
         """The single owner chat of a channel connector; None when it is not unambiguous."""
 
@@ -529,6 +535,25 @@ def search_provider_connector(provider: Any) -> CallableConnector:
     )
 
 
+class LocalChatConnector:
+    """Writes a finished task's result into the local chat session the task came from."""
+
+    def __init__(self, write_message: Callable[[str, str], None]) -> None:
+        self.spec = ConnectorSpec("local-chat", "Локальный чат", "channel", frozenset({SEND_ACTION}))
+        self.allowed_chat_ids: frozenset[int] = frozenset()
+        self._write = write_message
+
+    def available(self) -> bool:
+        return True
+
+    def run(self, action: str, params: dict[str, Any]) -> Any:
+        session_id, text = params.get("session_id"), params.get("text")
+        if action != SEND_ACTION or not isinstance(session_id, str) or not isinstance(text, str):
+            raise ValueError("Local chat needs a session and a text.")
+        self._write(session_id, text)
+        return {"sent": True}
+
+
 class MailAllowlistConnector:
     """Sends text by Mail.ru to allowlisted recipients only (owner decision 2026-12-29).
 
@@ -541,9 +566,12 @@ class MailAllowlistConnector:
         send_mail: Callable[[str, str, str], None],
         allowed_recipients: frozenset[str],
         is_configured: Callable[[], bool],
+        owner_recipient: str | None = None,
     ) -> None:
         self.spec = ConnectorSpec("mailru-send", "Почта Mail.ru: отправка по списку", "channel", frozenset({SEND_ACTION}))
         self.allowed_recipients = frozenset(item.strip().lower() for item in allowed_recipients)
+        # The owner's own address, when it is on the list: where a task's result goes by mail.
+        self.owner_recipient = owner_recipient.strip().lower() if owner_recipient else None
         self.allowed_chat_ids: frozenset[int] = frozenset()
         self._send_mail = send_mail
         self._is_configured = is_configured

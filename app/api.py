@@ -35,6 +35,7 @@ from .task_policy import Decision, decide
 from .connectors import (
     CallableConnector,
     ConnectorRegistry,
+    LocalChatConnector,
     MailAllowlistConnector,
     TelegramOwnerConnector,
     cbr_rates_connector,
@@ -523,8 +524,13 @@ def create_app(
             lambda recipient, subject, text: remote_channels.send_mailru(recipient, subject, text),
             settings.mailru_allowed_recipients,
             lambda: remote_channels.has_adapter("mailru"),
+            owner_recipient=next(
+                (item for item in sorted(settings.mailru_owner_addresses) if item in settings.mailru_allowed_recipients),
+                None,
+            ),
         )
     )
+    connector_registry.register(LocalChatConnector(lambda session_id, text: store.add_assistant_message("local", session_id, text)))
     artifact_store = ArtifactStore(store)
     work_cycle = WorkCycle(
         store,

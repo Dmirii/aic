@@ -172,8 +172,10 @@ class WorkCycle:
             duration_ms = round((time.perf_counter() - started) * 1000)
             self.store.record_step_result(step_id, output)
             self.store.complete_step(step_id, candidate["step_title"])
-            self.store.complete_item_if_done(candidate["work_item_id"])
+            finished = self.store.complete_item_if_done(candidate["work_item_id"])
             self._journal("work_step_done", f"{kind}: {candidate['step_title']}; {duration_ms} мс", candidate["work_item_id"])
+            if finished:
+                self._reply_with_result(candidate["work_item_id"], output)
             executed.append({"step_id": step_id, "action_kind": kind})
 
         return {"status": "ran", "executed": len(executed), "held": held, "steps": executed}
@@ -358,6 +360,49 @@ class WorkCycle:
             # The message is fixed and owner-safe; it says what was refused, never a full system path.
             raise ConnectorUnavailable("file_refused") from exc
         return f"Записан файл: {relative_label(path, self.task_files_root)}"
+
+    def _reply_with_result(self, work_item_id: str, output: Any) -> None:
+        """A finished task answers in its own channel. A failed send is journaled, the task stays completed."""
+
+        item = self.store.get_work_item(work_item_id)
+        if item is None:
+            return
+        text = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False, default=str)
+        text = f"Задача «{item['title']}» выполнена.\n\n{text}"[:3000]
+        try:
+            self.deliver_to_reply_channel(item, text)
+        except ConnectorUnavailable as exc:
+            self._journal("work_reply_failed", f"reply: {exc.code}", work_item_id)
+
+    def deliver_to_reply_channel(self, item: dict[str, Any], text: str) -> str:
+        """Send a finished task's result to the channel the task came from (owner decision 2026-12-29).
+
+        A task without a reply channel keeps its result in the task only; nothing is sent.
+        """
+
+        channel = item.get("reply_channel")
+        if channel is None:
+            return "Результат сохранён в задаче; канал ответа не указан."
+        if channel == "chat":
+            session_id = item.get("reply_session")
+            if not session_id:
+                raise ConnectorUnavailable("reply_session_missing")
+            self.connectors.run("local-chat", SEND_ACTION, {"session_id": session_id, "text": text})
+            return "Записано в локальный чат"
+        if channel == "telegram":
+            chat_id = self.connectors.owner_chat_id("telegram-owner")
+            if chat_id is None:
+                raise ConnectorUnavailable("reply_channel_unavailable")
+            self.connectors.run("telegram-owner", SEND_ACTION, {"chat_id": chat_id, "text": text})
+            return "Отправлено владельцу в Telegram"
+        if channel == "mailru":
+            recipient = self.connectors.owner_mail_recipient("mailru-send")
+            if recipient is None:
+                raise ConnectorUnavailable("reply_channel_unavailable")
+            subject = f"AIC: задача ({item['id'][:8]})"
+            self.connectors.run("mailru-send", SEND_ACTION, {"recipient": recipient, "subject": subject, "text": text})
+            return "Отправлено по почте"
+        raise ConnectorUnavailable("reply_channel_unknown")
 
     def _deliver(self, candidate: dict[str, Any], params: dict[str, Any]) -> str:
         """Send a message to the owner; placeholders read the task memory and named outputs."""
