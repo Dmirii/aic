@@ -11,7 +11,7 @@ from app.connectors import ConnectorRegistry, TelegramOwnerConnector, cbr_rates_
 from app.database import SQLiteStore
 from app.goal_planner import plan_goal
 from app.goal_service import submit_goal
-from tests.template_fixtures import PlanningModel, fixture_templates
+from tests.template_fixtures import PlanningModel, course_model, fixture_templates
 from app.task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 
 OWNER_CHAT = 111
@@ -33,11 +33,17 @@ class _Model:
         return self.reply
 
 
+def _no_template_model() -> PlanningModel:
+    """The model finds no template for the goal: the goal becomes a gap proposal."""
+
+    return PlanningModel({"template": None, "time": None, "weekdays": None, "topic": None, "source": None})
+
+
 def _registry(*, telegram: bool = True, owner_ids: frozenset[int] = frozenset({OWNER_CHAT})) -> ConnectorRegistry:
     registry = ConnectorRegistry()
     registry.register(cbr_rates_connector(lambda url: b""))
     if telegram:
-        registry.register(TelegramOwnerConnector(lambda chat, text: None, owner_ids, lambda: True))
+        registry.register(TelegramOwnerConnector(lambda chat, text: None, owner_ids, lambda: True, self_send_enabled=True))
     return registry
 
 
@@ -126,11 +132,10 @@ class GoalServiceTests(unittest.TestCase):
             registry or _registry(),
             self.templates,
             goal,
-            model=model,
+            model=model if model is not None else course_model(),
             gap_limit=gap_limit,
         )
 
-    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_full_plan_waits_for_owner_approval(self) -> None:
         result = self._submit()
         self.assertEqual(result["status"], "awaiting_approval")
@@ -143,7 +148,6 @@ class GoalServiceTests(unittest.TestCase):
         self.assertEqual(item["approved_level"], 0)
         self.assertEqual(len(item["pending_approvals"]), 1)
 
-    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_owner_approval_activates_the_task(self) -> None:
         result = self._submit()
         approval = self.store.get_work_item(result["work_item_id"])["pending_approvals"][0]
@@ -151,7 +155,6 @@ class GoalServiceTests(unittest.TestCase):
         item = self.store.get_work_item(result["work_item_id"])
         self.assertEqual((item["status"], item["approved_level"]), ("active", 3))
 
-    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_missing_block_gives_proposal_not_task(self) -> None:
         result = self._submit(registry=_registry(telegram=False))
         self.assertEqual(result["status"], "proposal")
@@ -164,14 +167,14 @@ class GoalServiceTests(unittest.TestCase):
         self.assertEqual(self.store.list_work_items(), [])
 
     def test_unknown_goal_gives_proposal(self) -> None:
-        result = self._submit("испеки пиццу")
+        result = self._submit("испеки пиццу", model=_no_template_model())
         self.assertEqual(result["status"], "proposal")
         self.assertTrue(any("шаблон" in entry for entry in result["missing"]))
         self.assertEqual(self.store.list_work_items(), [])
 
     def test_gap_proposals_respect_daily_limit(self) -> None:
-        first = self._submit("испеки пиццу", gap_limit=1)
-        second = self._submit("налей чай", gap_limit=1)
+        first = self._submit("испеки пиццу", gap_limit=1, model=_no_template_model())
+        second = self._submit("налей чай", gap_limit=1, model=_no_template_model())
         self.assertEqual(first["status"], "proposal")
         self.assertEqual(second["status"], "proposal_limit_reached")
 

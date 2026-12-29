@@ -117,13 +117,17 @@ def decide(
     if approved_level <= 0:
         return Decision.OWNER_APPROVAL  # the task scope itself is not approved yet
     min_level = rule.min_level
-    if kind == "external.send_message" and owner_self_send:
-        min_level = TaskLevel.DRAFT
-    if approved_level < min_level:
-        return Decision.DENY  # the task was approved for a lower level
     needs_approval = rule.per_action_approval
     if kind == "connector.call":
         needs_approval = role not in ("read", "search")
+    # The owner's self-send setting covers both message steps: the legacy send step and the
+    # connector.call send step (role "send") that the shared task path uses.
+    to_self = owner_self_send and (kind == "external.send_message" or (kind == "connector.call" and role == "send"))
+    if to_self:
+        min_level = TaskLevel.DRAFT
+        needs_approval = False
+    if approved_level < min_level:
+        return Decision.DENY  # the task was approved for a lower level
     if needs_approval and not action_approved:
         return Decision.OWNER_APPROVAL
     return Decision.ALLOW

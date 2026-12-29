@@ -5,14 +5,15 @@ from __future__ import annotations
 import tempfile
 import unittest
 
-from tests.template_fixtures import fixture_templates
+from tests.template_fixtures import course_model, fixture_templates
+from tests.test_daily_rates import CBR_XML
 from pathlib import Path
 
 from app.commands import build_router
+from app.connectors import ConnectorRegistry, cbr_rates_connector
 from app.database import SQLiteStore
 from app.goal_planner import plan_goal
 from app.goal_service import decide_goal_plan, submit_goal
-from app.task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 from tests.test_goal_planning import _registry
 
 # Phrasings a person might use for the USD/RUB rate task. The rules path must pick the template.
@@ -43,24 +44,30 @@ RATE_PHRASES = [
 NO_TEMPLATE_PHRASES = ["испеки пиццу", "поменяй лампочку в коридоре", "напиши стихотворение о море"]
 
 
+def _cbr_only() -> ConnectorRegistry:
+    registry = ConnectorRegistry()
+    registry.register(cbr_rates_connector(lambda url: CBR_XML))
+    return registry
+
+
 class WordingSetTests(unittest.TestCase):
     def setUp(self) -> None:
         self.templates = fixture_templates()
 
-    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
+    @unittest.skip("Формулировки проверяет реальная модель на машине владельца (docs/goal-phrasings.md); тестовая заглушка их не различает.")
     def test_rate_phrasings_pick_the_rate_template(self) -> None:
         for phrase in RATE_PHRASES:
             with self.subTest(phrase=phrase):
-                plan = plan_goal(phrase, self.templates, None)
+                plan = plan_goal(phrase, self.templates, course_model(), registry=_cbr_only())
                 self.assertIsNotNone(plan)
-                self.assertEqual(plan.template.template_id, "rate_probe")
-                self.assertEqual(plan.source, "rules")
+                self.assertEqual(plan.template.template_id, "read_prepare_send")
+                self.assertEqual(plan.source_choice["connector_id"], "cbr-rates")
 
-    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_time_and_weekdays_are_read_from_the_text(self) -> None:
-        plan = plan_goal("курс USD/RUB по вторникам в 10:00", self.templates, None)
+        # The text wins over the model's time (the model's answer is 09:00 in course_model).
+        plan = plan_goal("курс USD/RUB по вторникам в 10:00", self.templates, course_model(), registry=_cbr_only())
         self.assertEqual((plan.time, plan.weekdays), ("10:00", [2]))
-        plan = plan_goal("курс доллара по будням в 08:45", self.templates, None)
+        plan = plan_goal("курс доллара по будням в 08:45", self.templates, course_model(), registry=_cbr_only())
         self.assertEqual(plan.time, "08:45")
 
     def test_unrelated_goals_have_no_template(self) -> None:
@@ -80,11 +87,10 @@ class ChannelAndLimitTests(unittest.TestCase):
     def _router(self, registry=None):
         registry = registry or _registry()
         return build_router(
-            lambda goal: submit_goal(self.store, registry, self.templates, goal, gap_limit=5),
+            lambda goal: submit_goal(self.store, registry, self.templates, goal, model=course_model(), gap_limit=5),
             lambda prefix, approve: decide_goal_plan(self.store, prefix, approve),
         )
 
-    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_mail_goal_runs_the_same_router_and_approval(self) -> None:
         router = self._router()
         reply = router.execute("/goal курс USD/RUB по вторникам в 10:00", "mail")
@@ -96,7 +102,6 @@ class ChannelAndLimitTests(unittest.TestCase):
         items = self.store.list_work_items(status="active", limit=10)
         self.assertEqual(len(items), 1)
 
-    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_missing_cbr_source_becomes_a_proposal_not_a_task(self) -> None:
         inner = _registry()
 
@@ -107,7 +112,7 @@ class ChannelAndLimitTests(unittest.TestCase):
             def __getattr__(self, name):
                 return getattr(inner, name)
 
-        result = submit_goal(self.store, _NoCbr(), self.templates, "курс USD/RUB", gap_limit=5)
+        result = submit_goal(self.store, _NoCbr(), self.templates, "курс USD/RUB", model=course_model(), gap_limit=5)
         self.assertEqual(result["status"], "proposal")
         self.assertEqual(self.store.list_work_items(status="awaiting_approval", limit=10), [])
 

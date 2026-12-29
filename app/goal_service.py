@@ -109,7 +109,7 @@ def submit_goal(
     goal = (goal or "").strip()
     if not goal or len(goal) > GOAL_MAX_CHARS:
         raise ValueError(f"Цель: от 1 до {GOAL_MAX_CHARS} символов.")
-    plan = plan_goal(goal, templates, model)
+    plan = plan_goal(goal, templates, model, registry=registry)
     if plan is None:
         return _propose(store, goal, None, ["Нет шаблона, подходящего под эту цель."], gap_limit)
     steps, missing, level = check_plan(plan, registry)

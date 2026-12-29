@@ -4,6 +4,7 @@ The planner tests check template choice, time and weekdays. They need a stand-in
 template that says what it is about, not a real currency flow.
 """
 
+import re
 from pathlib import Path
 
 from app.task_templates import DEFAULT_TEMPLATES_DIR, TaskTemplate, _parse_template, load_templates
@@ -54,3 +55,34 @@ class PlanningModel:
 
     def close(self) -> None:
         pass
+
+
+# The model's answer for the USD/RUB goal through the shared path (read → draft → send).
+COURSE_CHOICE = {
+    "template": "read_prepare_send",
+    "time": "09:00",
+    "weekdays": None,
+    "topic": None,
+    "source": {"connector_id": "cbr-rates", "action": "rate", "params": {"currency": "USD"}},
+}
+
+
+class QuoteDrafter:
+    """Stands in for the drafting model. It writes only the rate it finds in the task's data."""
+
+    def model_available(self) -> bool:
+        return True
+
+    def chat(self, messages):
+        match = re.search(r'"rate_rub": ([0-9.]+)', messages[-1]["content"])
+        return f"Курс USD/RUB: {match.group(1)}" if match else "Данных нет."
+
+    def close(self) -> None:
+        pass
+
+
+def course_model() -> "PlanningModel":
+    """Planning answers the USD/RUB choice; drafting reads the rate from the task's data."""
+
+    return PlanningModel(COURSE_CHOICE, inner=QuoteDrafter())
+

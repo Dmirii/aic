@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from app.api import create_app
 from app.database import SQLiteStore
 from app.settings import Settings
+from tests.template_fixtures import course_model
 from tests.test_daily_rates import CBR_XML
 
 TOKEN = "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdef"
@@ -69,7 +70,7 @@ class GoalChatCycleTests(unittest.TestCase):
 
         store = SQLiteStore(self.db)
         store.initialize()
-        app = create_app(self._settings(telegram=telegram), store, _Model())
+        app = create_app(self._settings(telegram=telegram), store, course_model())
         # Clock is the only thing swapped: the cycle, the policy and the API are real.
         app.state.work_cycle.clock = lambda: self.now
         client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
@@ -94,7 +95,6 @@ class GoalChatCycleTests(unittest.TestCase):
         response = client.post(f"/v1/work-approvals/{approval_id}/decision", json={"approve": True})
         self.assertEqual(response.status_code, 200, response.text)
 
-    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_full_cycle_from_chat_to_one_message_on_tuesday(self) -> None:
         client, store = self._start()
         store.set_work_cycle_enabled(True)
@@ -138,7 +138,6 @@ class GoalChatCycleTests(unittest.TestCase):
         self.assertEqual(final["schedule_label"], "вт в 09:00")
         self.assertEqual([step["status"] for step in final["steps"]], ["done"] * 3)
 
-    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_restart_before_approval_keeps_the_task_waiting(self) -> None:
         client, store = self._start()
         store.set_work_cycle_enabled(True)

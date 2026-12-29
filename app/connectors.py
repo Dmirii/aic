@@ -99,10 +99,14 @@ class CallableConnector:
         capability: str,
         handlers: dict[str, Callable[[dict[str, Any]], Any]],
         is_available: Callable[[], bool],
+        param_hints: dict[str, dict[str, str]] | None = None,
     ) -> None:
         self.spec = ConnectorSpec(connector_id, label, capability, frozenset(handlers))
         self._handlers = dict(handlers)
         self._is_available = is_available
+        # Parameters each action accepts, with a short description for the planner's prompt.
+        # The registry still validates every value in check_step; a hint is never a permission.
+        self.param_hints: dict[str, dict[str, str]] = {action: dict(hints) for action, hints in (param_hints or {}).items()}
 
     def available(self) -> bool:
         try:
@@ -169,6 +173,41 @@ class ConnectorRegistry:
                 }
             )
         return sorted(rows, key=lambda row: row["connector_id"])
+
+    def read_sources(self) -> list[dict[str, Any]]:
+        """Readable sources and their actions, for the planner. Only available connectors; never a channel.
+
+        Each row is one action the model may choose: its connector, action, role and accepted parameters.
+        """
+
+        rows: list[dict[str, Any]] = []
+        for connector in self._connectors.values():
+            spec = connector.spec
+            if spec.capability == "channel" or not self.is_available(spec.connector_id):
+                continue
+            hints_by_action = getattr(connector, "param_hints", {})
+            for action in sorted(spec.actions):
+                role = action_role(action)
+                if role == SEND_ROLE:
+                    continue
+                rows.append(
+                    {
+                        "connector_id": spec.connector_id,
+                        "label": spec.label,
+                        "action": action,
+                        "role": role,
+                        "params": dict(hints_by_action.get(action, {})),
+                    }
+                )
+        return rows
+
+    def source_params(self, connector_id: str, action: str) -> frozenset[str] | None:
+        """Parameter names the planner may fill for a readable action; None when it is not a readable source."""
+
+        for row in self.read_sources():
+            if row["connector_id"] == connector_id and row["action"] == action:
+                return frozenset(row["params"])
+        return None
 
     def step_kind_catalog(self) -> list[dict[str, Any]]:
         """Describe every step kind for the owner's form. Validation stays in `check_step`.
@@ -416,6 +455,7 @@ def search_provider_connector(provider: Any) -> CallableConnector:
         "web",
         {"search": search},
         lambda: bool(provider.is_available()),
+        param_hints={"search": {"query": "текст поискового запроса"}},
     )
 
 
@@ -442,7 +482,12 @@ def cbr_rates_connector(fetch_xml: Callable[[str], bytes]) -> CallableConnector:
         raise ValueError("Currency is not in the feed.")
 
     return CallableConnector(
-        "cbr-rates", "Курсы ЦБ РФ (доверенный источник)", "source", {"rate": rate}, lambda: True
+        "cbr-rates",
+        "Курсы ЦБ РФ (доверенный источник)",
+        "source",
+        {"rate": rate},
+        lambda: True,
+        param_hints={"rate": {"currency": "трёхбуквенный код валюты, например USD"}},
     )
 
 

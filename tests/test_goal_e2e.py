@@ -14,10 +14,10 @@ from app.artifacts import ArtifactStore
 from app.connectors import ConnectorRegistry, TelegramOwnerConnector, cbr_rates_connector
 from app.database import SQLiteStore
 from app.goal_service import submit_goal
-from tests.template_fixtures import PlanningModel
+from tests.template_fixtures import PlanningModel, course_model
 from app.task_templates import DEFAULT_TEMPLATES_DIR, load_templates
 from app.work_cycle import WorkCycle
-from tests.test_daily_rates import CBR_XML, FakeModel
+from tests.test_daily_rates import CBR_XML
 
 OWNER_CHAT = 111
 GOAL = "курс USD/RUB по вторникам"
@@ -36,7 +36,7 @@ class GoalEndToEndTests(unittest.TestCase):
         self.registry = self._registry(telegram=True)
         self.cycle = WorkCycle(
             self.store,
-            FakeModel(),
+            course_model(),
             connectors=self.registry,
             artifacts=ArtifactStore(self.store, root=root / "artifacts"),
             clock=lambda: self.now,
@@ -48,7 +48,12 @@ class GoalEndToEndTests(unittest.TestCase):
         registry.register(cbr_rates_connector(lambda url: CBR_XML))
         if telegram:
             registry.register(
-                TelegramOwnerConnector(lambda chat, text: self.sent.append((chat, text)), frozenset({OWNER_CHAT}), lambda: True)
+                TelegramOwnerConnector(
+                    lambda chat, text: self.sent.append((chat, text)),
+                    frozenset({OWNER_CHAT}),
+                    lambda: True,
+                    self_send_enabled=True,  # the shipped default (AIC_TELEGRAM_SELF_SEND_ENABLED)
+                )
             )
         return registry
 
@@ -57,14 +62,13 @@ class GoalEndToEndTests(unittest.TestCase):
 
     def _submit(self, registry: ConnectorRegistry | None = None) -> dict:
         return submit_goal(
-            self.store, registry or self.registry, self.templates, GOAL, model=None, gap_limit=5
+            self.store, registry or self.registry, self.templates, GOAL, model=course_model(), gap_limit=5
         )
 
     def _approve(self, item_id: str) -> None:
         approval = self.store.get_work_item(item_id)["pending_approvals"][0]
         self.store.decide_owner_approval(approval["id"], True)
 
-    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_goal_waits_for_approval_then_runs_only_on_tuesdays(self) -> None:
         result = self._submit()
         self.assertEqual(result["status"], "awaiting_approval")
@@ -115,7 +119,6 @@ class GoalEndToEndTests(unittest.TestCase):
         self.cycle.tick(5)
         self.assertEqual(self.sent, [])
 
-    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_unapproved_task_never_runs_even_on_schedule_day(self) -> None:
         # A rejected plan stays out of the run queue.
         result = self._submit()
@@ -138,7 +141,6 @@ class GoalEndToEndTests(unittest.TestCase):
         self.assertEqual(send_params["chat_id"], OWNER_CHAT)
         self.assertEqual(send_params["connector_id"], "telegram-owner")
 
-    @unittest.skip("Курс доллара убран как частный шаблон (решение владельца 28.12.2026). Сценарий вернётся через общий путь после перезаписи тестов.")
     def test_missed_time_runs_later_the_same_day(self) -> None:
         # The computer was off at 09:00; the first tick after 09:00 still runs the day's plan once.
         result = self._submit()
