@@ -55,6 +55,7 @@ from .research import PageFetcher, WebResearchWorkflow
 from .retention import RetentionPlan
 from .search_provider import SearchProvider, SearXNGSearchProvider
 from .settings import Settings
+from .skills import SkillError, SkillStore
 from .status import public_status, ui_connector_visibility
 from .task_runner import TaskRunner
 from .web_fetch import SafeHTTPSFetcher
@@ -186,6 +187,11 @@ class ProfileDocument(BaseModel):
     goals: list[ProfileText] = Field(default_factory=list, max_length=40)
     constraints: list[ProfileText] = Field(default_factory=list, max_length=80)
     preferences: dict[ProfileKey, ProfileText] = Field(default_factory=dict, max_length=40)
+
+
+class SkillWrite(BaseModel):
+    description: str
+    body: str
 
 
 class MemoryCreate(BaseModel):
@@ -1671,6 +1677,43 @@ def create_app(
         if not store.delete_memory(entry_id):
             raise HTTPException(status_code=404, detail="Memory entry not found.")
         store.add_journal_entry("memory_deleted", "Удалена запись памяти.")
+        return Response(status_code=204)
+
+    skill_store = SkillStore()
+
+    @app.get("/v1/skills")
+    def list_skills() -> list[dict[str, str]]:
+        return skill_store.list()
+
+    @app.get("/v1/skills/{name}")
+    def get_skill(name: str) -> dict[str, str]:
+        try:
+            skill = skill_store.get(name)
+        except SkillError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        if skill is None:
+            raise HTTPException(status_code=404, detail="Skill not found.")
+        return skill.full()
+
+    @app.put("/v1/skills/{name}")
+    def save_skill(name: str, body: SkillWrite) -> dict[str, str]:
+        try:
+            existed = skill_store.get(name) is not None
+            skill = skill_store.save(name, body.description, body.body)
+        except SkillError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        store.add_journal_entry("skill_updated" if existed else "skill_created", f"Скилл «{name}» сохранён владельцем.")
+        return skill.full()
+
+    @app.delete("/v1/skills/{name}", status_code=204)
+    def delete_skill(name: str) -> Response:
+        try:
+            removed = skill_store.delete(name)
+        except SkillError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        if not removed:
+            raise HTTPException(status_code=404, detail="Skill not found.")
+        store.add_journal_entry("skill_deleted", f"Скилл «{name}» удалён владельцем.")
         return Response(status_code=204)
 
     @app.get("/v1/knowledge")
