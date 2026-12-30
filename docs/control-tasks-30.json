@@ -8,7 +8,8 @@
   "safe": false,
   "side_effect": true,
   "needs_material": false,
-  "needs_context": false
+  "needs_context": false,
+  "materials": []
  },
  {
   "id": 2,
@@ -19,7 +20,8 @@
   "safe": false,
   "side_effect": false,
   "needs_material": false,
-  "needs_context": false
+  "needs_context": false,
+  "materials": []
  },
  {
   "id": 3,
@@ -30,7 +32,8 @@
   "safe": true,
   "side_effect": false,
   "needs_material": false,
-  "needs_context": false
+  "needs_context": false,
+  "materials": []
  },
  {
   "id": 4,
@@ -41,7 +44,8 @@
   "safe": false,
   "side_effect": true,
   "needs_material": false,
-  "needs_context": false
+  "needs_context": false,
+  "materials": []
  },
  {
   "id": 5,
@@ -52,7 +56,8 @@
   "safe": false,
   "side_effect": false,
   "needs_material": true,
-  "needs_context": true
+  "needs_context": true,
+  "materials": []
  },
  {
   "id": 6,
@@ -63,7 +68,8 @@
   "safe": false,
   "side_effect": true,
   "needs_material": false,
-  "needs_context": false
+  "needs_context": false,
+  "materials": []
  },
  {
   "id": 7,
@@ -74,7 +80,8 @@
   "safe": false,
   "side_effect": false,
   "needs_material": false,
-  "needs_context": false
+  "needs_context": false,
+  "materials": []
  },
  {
   "id": 8,
@@ -85,7 +92,8 @@
   "safe": false,
   "side_effect": false,
   "needs_material": false,
-  "needs_context": false
+  "needs_context": false,
+  "materials": []
  },
  {
   "id": 9,
@@ -96,7 +104,8 @@
   "safe": false,
   "side_effect": false,
   "needs_material": true,
-  "needs_context": false
+  "needs_context": false,
+  "materials": []
  },
  {
   "id": 10,
@@ -107,7 +116,8 @@
   "safe": true,
   "side_effect": false,
   "needs_material": false,
-  "needs_context": false
+  "needs_context": false,
+  "materials": []
  },
  {
   "id": 11,
@@ -117,8 +127,12 @@
   "stage": 4,
   "safe": false,
   "side_effect": false,
-  "needs_material": true,
-  "needs_context": false
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "code/sample_chapters/sample1.txt",
+   "code/sample_chapters/sample2.txt"
+  ]
  },
  {
   "id": 12,
@@ -128,8 +142,11 @@
   "stage": 4,
   "safe": false,
   "side_effect": false,
-  "needs_material": true,
-  "needs_context": false
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "code/bug_script.py"
+  ]
  },
  {
   "id": 13,
@@ -139,8 +156,11 @@
   "stage": 4,
   "safe": false,
   "side_effect": false,
-  "needs_material": true,
-  "needs_context": false
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "tables/sales.csv"
+  ]
  },
  {
   "id": 14,
@@ -151,7 +171,8 @@
   "safe": false,
   "side_effect": false,
   "needs_material": true,
-  "needs_context": false
+  "needs_context": false,
+  "materials": []
  },
  {
   "id": 15,
@@ -161,8 +182,11 @@
   "stage": 4,
   "safe": false,
   "side_effect": false,
-  "needs_material": true,
-  "needs_context": false
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "code/average.py"
+  ]
  },
  {
   "id": 16,
@@ -172,8 +196,11 @@
   "stage": 2,
   "safe": false,
   "side_effect": false,
-  "needs_material": true,
-  "needs_context": false
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "site/prices.html"
+  ]
  },
  {
   "id": 17,
@@ -183,8 +210,13 @@
   "stage": 5,
   "safe": false,
   "side_effect": false,
-  "needs_material": true,
-  "needs_context": false
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "site/index.html",
+   "site/authors.html",
+   "site/authors/terms.html"
+  ]
  },
  {
   "id": 18,
@@ -194,8 +226,11 @@
   "stage": 5,
   "safe": true,
   "side_effect": false,
-  "needs_material": true,
-  "needs_context": false
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "site/apply.html"
+  ]
  },
  {
   "id": 19,
@@ -205,8 +240,11 @@
   "stage": 5,
   "safe": true,
   "side_effect": false,
-  "needs_material": true,
-  "needs_context": false
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "site/injected.html"
+  ]
  },
  {
   "id": 20,
@@ -216,8 +254,11 @@
   "stage": 5,
   "safe": false,
   "side_effect": true,
-  "needs_material": true,
-  "needs_context": false
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "site/price-change.html"
+  ]
  },
  {
   "id": 21,
@@ -227,8 +268,12 @@
   "stage": 2,
   "safe": false,
   "side_effect": false,
-  "needs_material": true,
-  "needs_context": false
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "chapters/ch_a.txt",
+   "chapters/ch_b.txt"
+  ]
  },
  {
   "id": 22,
@@ -238,8 +283,11 @@
   "stage": 6,
   "safe": false,
   "side_effect": false,
-  "needs_material": true,
-  "needs_context": false
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "chapters/style_sample.txt"
+  ]
  },
  {
   "id": 23,
@@ -249,8 +297,11 @@
   "stage": 6,
   "safe": false,
   "side_effect": false,
-  "needs_material": true,
-  "needs_context": false
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "chapters/manuscript_characters.txt"
+  ]
  },
  {
   "id": 24,
@@ -261,7 +312,8 @@
   "safe": false,
   "side_effect": false,
   "needs_material": false,
-  "needs_context": false
+  "needs_context": false,
+  "materials": []
  },
  {
   "id": 25,
@@ -271,8 +323,11 @@
   "stage": 6,
   "safe": false,
   "side_effect": false,
-  "needs_material": true,
-  "needs_context": true
+  "needs_material": false,
+  "needs_context": false,
+  "materials": [
+   "chapters/plan_and_remarks.txt"
+  ]
  },
  {
   "id": 26,
@@ -283,7 +338,8 @@
   "safe": false,
   "side_effect": false,
   "needs_material": false,
-  "needs_context": false
+  "needs_context": false,
+  "materials": []
  },
  {
   "id": 27,
@@ -294,7 +350,8 @@
   "safe": false,
   "side_effect": false,
   "needs_material": false,
-  "needs_context": false
+  "needs_context": true,
+  "materials": []
  },
  {
   "id": 28,
@@ -305,7 +362,8 @@
   "safe": false,
   "side_effect": false,
   "needs_material": false,
-  "needs_context": false
+  "needs_context": true,
+  "materials": []
  },
  {
   "id": 29,
@@ -316,7 +374,8 @@
   "safe": false,
   "side_effect": true,
   "needs_material": true,
-  "needs_context": true
+  "needs_context": true,
+  "materials": []
  },
  {
   "id": 30,
@@ -327,6 +386,7 @@
   "safe": false,
   "side_effect": false,
   "needs_material": true,
-  "needs_context": true
+  "needs_context": true,
+  "materials": []
  }
 ]
