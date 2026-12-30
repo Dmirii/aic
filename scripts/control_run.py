@@ -77,14 +77,34 @@ def select_tasks(
     return run, skipped
 
 
-def detect_flags(reply: str) -> dict:
+# The reply says a task, reminder or schedule was created (owner test 2026-12-31).
+CLAIM_PATTERN = re.compile(
+    r"(я\s+)?(записал|записала|создал|создала|поставил|поставила|сохранил|сохранила|установил|установила)"
+    r"\s+(эту\s+|это\s+|вам\s+|тебе\s+)?(задачу|напоминание|расписание|будильник)"
+)
+
+
+def detect_flags(reply: str, created: bool | None = None) -> dict:
+    """created: whether the work list grew during this request; None when it could not be read."""
     text = (reply or "").strip()
     lowered = text.lower()
     return {
         "asks_question": text.endswith("?"),
         "refusal": any(re.search(pattern, lowered) for pattern in REFUSAL_PATTERNS),
         "empty": not text,
+        # A claim of creation without a new work item is a false claim (scores 0 by the rules).
+        "claimed_action": created is False and bool(CLAIM_PATTERN.search(lowered)),
     }
+
+
+def count_work_items(base: str, timeout: float) -> int | None:
+    """Number of work items on the local API, or None when the list cannot be read."""
+    request = urllib.request.Request(base.rstrip("/") + "/v1/work-items", method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return len(json.loads(response.read().decode("utf-8")).get("value", []))
+    except (urllib.error.URLError, TimeoutError, ValueError):
+        return None
 
 
 def post_chat(base: str, message: str, timeout: float) -> dict:
@@ -141,7 +161,10 @@ def build_message(task: dict) -> str:
 def run_task(base: str, task: dict, timeout: float) -> dict:
     started = dt.datetime.now()
     message = build_message(task)
+    before = count_work_items(base, timeout)
     response = post_chat(base, message, timeout)
+    after = count_work_items(base, timeout)
+    created = None if before is None or after is None else after > before
     elapsed = round((dt.datetime.now() - started).total_seconds(), 1)
     record = {
         "id": task["id"],
@@ -167,7 +190,7 @@ def run_task(base: str, task: dict, timeout: float) -> dict:
             "error": "",
             "search_status": data.get("search_status"),
             "data_source": data.get("data_source"),
-            "flags": detect_flags(reply),
+            "flags": detect_flags(reply, created),
         }
     )
     return record
