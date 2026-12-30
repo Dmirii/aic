@@ -27,7 +27,7 @@
       }
     },
     {
-      "title": "Отправить владельцу в Telegram (по одобрению)",
+      "title": "Отправить владельцу в Telegram",
       "action_kind": "connector.call",
       "params": {
         "connector_id": "telegram-owner",
