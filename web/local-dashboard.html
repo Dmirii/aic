@@ -1118,10 +1118,10 @@ function renderWorkItem(item,taskNo){
   const schedule=workEl('form','speech-row');
   const time=workEl('input');time.type='time';time.setAttribute('aria-label','Время ежедневного запуска');time.value=item.schedule_time||'09:00';
   const save=workEl('button',null,item.schedule_time?'Изменить время':'Включить расписание');save.type='submit';
-  schedule.appendChild(workEl('span','small',item.schedule_time?`Каждый день в ${item.schedule_time} (время этого компьютера)`:'Расписание выключено'));
+  schedule.appendChild(workEl('span','small',item.schedule_time?`${item.schedule_label||'Каждый день в '+item.schedule_time} (время этого компьютера)`:'Расписание выключено'));
   schedule.appendChild(time);schedule.appendChild(save);
   if(item.schedule_time){const off=workEl('button',null,'Выключить расписание');off.type='button';off.addEventListener('click',()=>runWorkAction(()=>workRequest(`/v1/work-items/${item.id}/schedule`,workJsonOptions('PUT',{time:null})),()=>'Расписание выключено.'));schedule.appendChild(off);}
-  schedule.addEventListener('submit',(event)=>{event.preventDefault();runWorkAction(()=>workRequest(`/v1/work-items/${item.id}/schedule`,workJsonOptions('PUT',{time:time.value})),()=>`Расписание: ${time.value}.`);});
+  schedule.addEventListener('submit',(event)=>{event.preventDefault();const days=item.schedule_weekdays?item.schedule_weekdays.split(',').map(Number):null;const dates=item.schedule_dates?item.schedule_dates.split(','):null;runWorkAction(()=>workRequest(`/v1/work-items/${item.id}/schedule`,workJsonOptions('PUT',{time:time.value,weekdays:days,dates:dates})),()=>`Расписание: ${time.value}.`);});
   if(item.requested_level===3)children.appendChild(schedule);
   if(item.status!=='active'){
     const danger=workEl('div','work-danger');

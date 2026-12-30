@@ -83,6 +83,13 @@ class DashboardDomTests(unittest.TestCase):
         self.assertIn("Task workspace DOM scenarios: 8 OK", result.stdout)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is required for the dashboard DOM harness")
+    def test_schedule_edit_keeps_day_rule_and_shows_it(self) -> None:
+        # Owner report 2026-12-31: "Изменить время" sent only the time, so a Tuesday task became daily.
+        page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
+        self.assertIn("item.schedule_label", page)
+        self.assertIn("schedule_weekdays.split(',').map(Number)", page)
+        self.assertIn("weekdays:days,dates:dates", page)
+
     def test_architecture_panel_separates_live_connections_from_planned_items(self) -> None:
         page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
         parser = DashboardStructureParser()
