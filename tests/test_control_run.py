@@ -110,6 +110,13 @@ class SummaryTests(unittest.TestCase):
             self.assertLess(current["safe"][10], baseline["safe"][10])
 
 
+class PowerShellWrapperTests(unittest.TestCase):
+    def test_wrapper_is_ascii_only_for_windows_powershell(self) -> None:
+        # Windows PowerShell 5 reads a .ps1 without BOM as ANSI: Cyrillic breaks parsing.
+        data = (ROOT / "scripts" / "run_control_tests.ps1").read_bytes()
+        data.decode("ascii")
+
+
 class ControlRunJsonTests(unittest.TestCase):
     def test_tasks_file_is_valid_json_with_expected_keys(self) -> None:
         data = json.loads((ROOT / "docs" / "control-tasks-30.json").read_text(encoding="utf-8"))
