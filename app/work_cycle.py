@@ -7,8 +7,9 @@ internal drafts/journal/memory candidates, or read-only connector calls through
 `ConnectorRegistry`. Raw connector results go to artifacts with a 30-day
 retention; the journal and step summaries never contain draft text or raw results.
 
-The cycle is disabled by default. Owner-triggered ticks and the kill switch are
-the only entry points; there is no background loop in this stage.
+The cycle is disabled by default. Entry points: owner-triggered ticks, the kill
+switch, and `WorkCycleRunner`, a background ticker that runs only while the owner
+has enabled the cycle and yields to interactive work.
 """
 
 from __future__ import annotations
