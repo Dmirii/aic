@@ -1,6 +1,7 @@
 {
   "id": "find_prepare_send",
   "title": "Найти, подготовить и отправить владельцу",
+  "schedule_default_time": "10:00",
   "generic": true,
   "keywords": [
     "найди",

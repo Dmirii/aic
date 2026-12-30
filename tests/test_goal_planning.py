@@ -187,3 +187,14 @@ class GoalServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DefaultTimeTests(unittest.TestCase):
+    def test_weekly_rate_without_a_time_gets_the_template_default(self) -> None:
+        # Owner request 2026-12-30: a weekly USD/RUB rate on Tuesdays; the time is not critical.
+        templates = load_templates(DEFAULT_TEMPLATES_DIR)
+        model = PlanningModel({"template": "find_prepare_send", "time": None, "weekdays": [2], "topic": "курс USD/RUB"})
+        plan = plan_goal("курс USD/RUB по вторникам в телеграме", templates, model)
+        self.assertEqual(plan.template.template_id, "find_prepare_send")
+        self.assertEqual((plan.time, plan.weekdays), ("10:00", [2]))
+
