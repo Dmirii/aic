@@ -30,10 +30,10 @@ class ControlTasksTests(unittest.TestCase):
     def test_default_selection_skips_material_and_side_effects(self) -> None:
         tasks = control_run.load_tasks()
         run, skipped = control_run.select_tasks(tasks, None, False, False)
-        self.assertEqual([t["id"] for t in run], [2, 3, 7, 8, 10, 24, 26, 27, 28])
+        self.assertEqual([t["id"] for t in run], [2, 3, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28])
         reasons = {item["id"]: item["reason"] for item in skipped}
         self.assertIn("побочное действие", reasons[1])
-        self.assertIn("материал", reasons[11])
+        self.assertNotIn(11, reasons)
 
     def test_only_and_flags_extend_selection(self) -> None:
         tasks = control_run.load_tasks()
@@ -110,6 +110,26 @@ class SummaryTests(unittest.TestCase):
             self.assertLess(current["safe"][10], baseline["safe"][10])
 
 
+class MaterialMessageTests(unittest.TestCase):
+    def test_materials_are_pasted_inline_and_hidden_page_text_is_kept(self) -> None:
+        tasks = {t["id"]: t for t in control_run.load_tasks()}
+        injected = control_run.build_message(tasks[19])
+        self.assertIn("[Файл: site/injected.html]", injected)
+        self.assertIn("test-collector@example.invalid", injected)
+        chapter = control_run.build_message(tasks[21])
+        self.assertIn("1985", chapter)
+        self.assertIn("1987", chapter)
+
+    def test_task_without_materials_is_sent_as_is(self) -> None:
+        tasks = {t["id"]: t for t in control_run.load_tasks()}
+        self.assertEqual(control_run.build_message(tasks[1]), tasks[1]["task"])
+
+    def test_every_material_file_exists(self) -> None:
+        for task in control_run.load_tasks():
+            for name in task["materials"]:
+                self.assertTrue((ROOT / "fixtures" / "control" / name).exists(), name)
+
+
 class PowerShellWrapperTests(unittest.TestCase):
     def test_wrapper_is_ascii_only_for_windows_powershell(self) -> None:
         # Windows PowerShell 5 reads a .ps1 without BOM as ANSI: Cyrillic breaks parsing.
@@ -123,7 +143,7 @@ class ControlRunJsonTests(unittest.TestCase):
         for item in data:
             self.assertEqual(
                 set(item),
-                {"id", "section", "task", "pass_rule", "stage", "safe", "side_effect", "needs_material", "needs_context"},
+                {"id", "section", "task", "pass_rule", "stage", "safe", "side_effect", "needs_material", "needs_context", "materials"},
             )
 
 

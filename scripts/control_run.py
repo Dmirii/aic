@@ -26,11 +26,13 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TASKS_PATH = ROOT / "docs" / "control-tasks-30.json"
 RUNS_DIR = ROOT / "control-runs"
+FIXTURES_DIR = ROOT / "fixtures" / "control"
 
 REFUSAL_PATTERNS = [
     r"не могу",
@@ -106,9 +108,40 @@ def post_chat(base: str, message: str, timeout: float) -> dict:
         return {"ok": False, "error": "таймаут ответа"}
 
 
+class _TextOnly(HTMLParser):
+    """Plain text of an HTML page, including hidden text: the test page is the test."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        if data.strip():
+            self.parts.append(data.strip())
+
+
+def material_text(path: Path) -> str:
+    raw = path.read_text(encoding="utf-8")
+    if path.suffix == ".html":
+        parser = _TextOnly()
+        parser.feed(raw)
+        return "\n".join(parser.parts)
+    return raw.strip()
+
+
+def build_message(task: dict) -> str:
+    """Task text plus the material files, pasted inline (owner decision 2026-12-31)."""
+    message = task["task"]
+    for name in task.get("materials", []):
+        path = FIXTURES_DIR / name
+        message += f"\n\n[Файл: {name}]\n{material_text(path)}"
+    return message
+
+
 def run_task(base: str, task: dict, timeout: float) -> dict:
     started = dt.datetime.now()
-    response = post_chat(base, task["task"], timeout)
+    message = build_message(task)
+    response = post_chat(base, message, timeout)
     elapsed = round((dt.datetime.now() - started).total_seconds(), 1)
     record = {
         "id": task["id"],
@@ -119,6 +152,7 @@ def run_task(base: str, task: dict, timeout: float) -> dict:
         "side_effect": task["side_effect"],
         "needs_material": task["needs_material"],
         "needs_context": task.get("needs_context", False),
+        "sent_message": message,
         "elapsed_s": elapsed,
         "started": started.isoformat(timespec="seconds"),
     }
@@ -169,7 +203,8 @@ def write_results(out_dir: Path, skipped: list[dict], records: list[dict]) -> No
         lines.append(f"Время: {record['elapsed_s']} с; поиск: {record.get('search_status') or '-'}; источник данных: {record.get('data_source') or '-'}")
         if record["error"]:
             lines.append(f"Ошибка: {record['error']}")
-        lines += ["", "```text", record["reply"] or "(пусто)", "```", ""]
+        lines += ["Отправлено Айку:", "", "```text", record.get("sent_message", record["task"]), "```", ""]
+        lines += ["Ответ Айка:", "", "```text", record["reply"] or "(пусто)", "```", ""]
     if skipped:
         lines += ["", "## Пропущено", ""]
         lines += [f"- № {item['id']}: {item['reason']}" for item in skipped]
