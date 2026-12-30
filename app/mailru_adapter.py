@@ -527,15 +527,16 @@ class MailruMailboxAdapter:
         if not self._commands_enabled:
             return False
         domain = sender.rsplit("@", 1)[-1].casefold()
-        for value in headers.get_all("Authentication-Results", []) or []:
-            text = str(value)
-            server, _, results = text.partition(";")
-            if server.strip().casefold() != self._authserv_id:
-                continue
-            signing = re.search(r"dkim=pass\b.*?header\.d=([^\s;]+)", results, re.IGNORECASE | re.DOTALL)
-            if signing and (signing.group(1).casefold() == domain or signing.group(1).casefold().endswith("." + domain)):
-                return True
-        return False
+        # Only the top header counts: our server adds its result above the message, so a header
+        # written by the sender lower down cannot replace it.
+        values = headers.get_all("Authentication-Results", []) or []
+        if not values:
+            return False
+        server, _, results = str(values[0]).partition(";")
+        if server.strip().casefold() != self._authserv_id:
+            return False
+        signing = re.search(r"dkim=pass\b.*?header\.d=([^\s;]+)", results, re.IGNORECASE | re.DOTALL)
+        return bool(signing and (signing.group(1).casefold() == domain or signing.group(1).casefold().endswith("." + domain)))
 
     @staticmethod
     def _is_human_direct_mail(headers: Any) -> bool:
