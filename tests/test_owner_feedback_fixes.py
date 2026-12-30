@@ -96,10 +96,13 @@ class DashboardTests(unittest.TestCase):
         self.assertLess(self.html.index('id="chat-session-toolbar"', start), self.html.index('id="history-archive"', start))
         self.assertLess(self.html.index('id="history-archive"', start), self.html.index("</details>", start + 1200))
 
-    def test_speech_settings_are_behind_one_collapsed_button_above_the_messages(self) -> None:
+    def test_speech_and_history_buttons_sit_side_by_side_at_the_bottom_of_the_chat(self) -> None:
         self.assertIn('<details id="speech-panel" class="entry"><summary class="speech-toggle">Озвучка ответов</summary>', self.html)
-        start = self.html.index('id="speech-panel"')
-        self.assertLess(self.html.index('id="speech-controls"', start), self.html.index('id="messages"', start))
+        row = self.html.index('class="chat-tools"')
+        self.assertLess(self.html.index('id="chat-form"'), row)
+        self.assertLess(self.html.index('id="speech-panel"'), self.html.index('id="chat-history-panel"'))
+        self.assertLess(row, self.html.index('id="speech-panel"'))
+        self.assertLess(self.html.index('id="speech-controls"'), self.html.index('id="chat-history-panel"'))
 
     def test_skills_section_is_in_the_menu(self) -> None:
         self.assertIn('<a href="#skills-panel">09 / СКИЛЛЫ</a>', self.html)
