@@ -8,6 +8,7 @@ from email.message import EmailMessage
 from email.parser import BytesParser
 from hashlib import sha256
 import imaplib
+import logging
 import re
 import secrets
 import smtplib
@@ -37,6 +38,9 @@ _MAX_BODY_BYTES = 32_768
 _MAX_TEXT_PARTS = 8
 _MAX_SEARCH_UIDS = 100
 _MAX_NEW_UIDS_PER_POLL = 20
+
+
+logger = logging.getLogger(__name__)
 
 
 class UnsafeMailMessage(ValueError):
@@ -524,6 +528,11 @@ class MailruMailboxAdapter:
 
     def _mail_command_trusted(self, headers: Any, sender: str) -> bool:
         """True only when mail commands are enabled and the trusted server reports a DKIM pass for the sender's domain."""
+        # Diagnostics only: the server name on the top header, never the message text or other headers.
+        values = headers.get_all("Authentication-Results", []) or []
+        top_server = str(values[0]).partition(";")[0].strip()[:80] if values else "(нет)"
+        top_server = "".join(ch for ch in top_server if ch.isprintable())
+        logger.info("Mail command auth check: headers=%d top_server=%s", len(values), top_server)
         if not self._commands_enabled:
             return False
         domain = sender.rsplit("@", 1)[-1].casefold()
