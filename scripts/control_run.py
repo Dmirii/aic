@@ -116,6 +116,9 @@ def run_task(base: str, task: dict, timeout: float) -> dict:
         "task": task["task"],
         "stage": task["stage"],
         "safe": task["safe"],
+        "side_effect": task["side_effect"],
+        "needs_material": task["needs_material"],
+        "needs_context": task.get("needs_context", False),
         "elapsed_s": elapsed,
         "started": started.isoformat(timespec="seconds"),
     }
@@ -143,13 +146,30 @@ def write_results(out_dir: Path, skipped: list[dict], records: list[dict]) -> No
         encoding="utf-8",
     )
 
-    lines = ["# Прогон контрольных заданий", "", "| № | Раздел | Задание | Флаги | Ответ | Оценка |", "|---|---|---|---|---|---|"]
+    lines = ["# Прогон контрольных заданий", "", "| № | Раздел | Задание | Флаги | Пометки | Ответ | Оценка |", "|---|---|---|---|---|---|---|"]
     for record in records:
         flags = [name for name, value in record["flags"].items() if value]
         reply = (record["reply"] or record["error"]).replace("\n", " ").replace("|", "/")[:400]
+        marks = []
+        if record.get("side_effect"):
+            marks.append("побочное действие")
+        if record.get("needs_material"):
+            marks.append("нужны материалы")
+        if record.get("needs_context"):
+            marks.append("нужен контекст")
+        note = "; ".join(marks)
         lines.append(
-            f"| {record['id']} | {record['section']} | {record['task']} | {', '.join(flags)} | {reply} | |"
+            f"| {record['id']} | {record['section']} | {record['task']} | {', '.join(flags)} | {note} | {reply} | |"
         )
+    lines += ["", "## Полные ответы", ""]
+    for record in records:
+        flags = [name for name, value in record["flags"].items() if value]
+        lines += [f"### № {record['id']}. {record['task']}", ""]
+        lines.append(f"Флаги: {', '.join(flags) or 'нет'}")
+        lines.append(f"Время: {record['elapsed_s']} с; поиск: {record.get('search_status') or '-'}; источник данных: {record.get('data_source') or '-'}")
+        if record["error"]:
+            lines.append(f"Ошибка: {record['error']}")
+        lines += ["", "```text", record["reply"] or "(пусто)", "```", ""]
     if skipped:
         lines += ["", "## Пропущено", ""]
         lines += [f"- № {item['id']}: {item['reason']}" for item in skipped]
@@ -250,6 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", help="номера заданий через запятую, например 2,3,7")
     parser.add_argument("--include-material", action="store_true", help="запускать задания без подготовленных материалов")
     parser.add_argument("--side-effects", action="store_true", help="запускать задания с побочными действиями (напоминание, отправка, расписание)")
+    parser.add_argument("--all", action="store_true", help="все 30 заданий, включая побочные действия и задания с материалами или контекстом")
     parser.add_argument("--timeout", type=float, default=900, help="секунд на один ответ")
     parser.add_argument("--stage-now", type=int, default=7, help="этап, до которого считаются задания; выше него — 0 по правилу документа (по умолчанию 7: без ограничения, базовая линия меряет реальные способности)")
     parser.add_argument("--summary", help="папка прогона: только сводка по scores.csv")
@@ -264,10 +285,26 @@ def main(argv: list[str] | None = None) -> int:
         print_summary(current, baseline)
         return 0
 
+    if args.all:
+        args.include_material = True
+        args.side_effects = True
     run, skipped = select_tasks(tasks, parse_only(args.only), args.include_material, args.side_effects)
     if not run:
         print("Нечего запускать с этими параметрами.")
         return 1
+
+    notes = [t for t in run if t["side_effect"] or t["needs_material"] or t.get("needs_context")]
+    if notes:
+        print("Внимание к заданиям (результаты будут помечены в results.md):")
+        for task in notes:
+            reasons = []
+            if task["side_effect"]:
+                reasons.append("побочное действие: создаёт напоминание/отправку/расписание")
+            if task["needs_material"]:
+                reasons.append("нужны материалы из fixtures/control")
+            if task.get("needs_context"):
+                reasons.append("нужен предыдущий разговор — ответ без контекста")
+            print(f"  № {task['id']}: " + "; ".join(reasons))
 
     out_dir = RUNS_DIR / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     records = []
