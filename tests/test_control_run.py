@@ -4,6 +4,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -52,6 +53,27 @@ class ControlTasksTests(unittest.TestCase):
 
 
 class FlagsTests(unittest.TestCase):
+    def test_claimed_action_without_new_work_item_is_flagged(self) -> None:
+        # Owner test 2026-12-31: task 1 said "записал эту задачу", but no work item was created.
+        claim = "Однако я записал эту задачу для тебя: в пятницу в 10 нужно оплатить интернет."
+        self.assertTrue(control_run.detect_flags(claim, created=False)["claimed_action"])
+        self.assertFalse(control_run.detect_flags(claim, created=True)["claimed_action"])
+        self.assertFalse(control_run.detect_flags(claim, created=None)["claimed_action"])
+        self.assertFalse(control_run.detect_flags("Напомню, если создадите задачу.", created=False)["claimed_action"])
+
+    def test_run_task_compares_work_items_before_and_after(self) -> None:
+        task = {"id": 1, "section": "Общение", "task": "Напомни мне", "stage": 0, "safe": False,
+                "side_effect": True, "needs_material": False, "materials": []}
+        reply = {"ok": True, "data": {"reply": "Я записал эту задачу.", "search_status": "not_used"}}
+        with mock.patch.object(control_run, "post_chat", return_value=reply), \
+                mock.patch.object(control_run, "count_work_items", side_effect=[0, 0]):
+            record = control_run.run_task("http://127.0.0.1:8000", task, 5)
+        self.assertTrue(record["flags"]["claimed_action"])
+        with mock.patch.object(control_run, "post_chat", return_value=reply), \
+                mock.patch.object(control_run, "count_work_items", side_effect=[0, None]):
+            record = control_run.run_task("http://127.0.0.1:8000", task, 5)
+        self.assertFalse(record["flags"]["claimed_action"])
+
     def test_question_refusal_and_empty_are_flagged(self) -> None:
         self.assertTrue(control_run.detect_flags("В каком формате нужна обложка?")["asks_question"])
         self.assertTrue(control_run.detect_flags("Я не могу открыть страницу.")["refusal"])
