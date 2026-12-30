@@ -977,6 +977,20 @@ class MailruAdapterTests(unittest.TestCase):
         self.assertEqual(seen, [])
         self.assertEqual(self.model.calls, [])
 
+    def test_command_mail_logs_only_the_top_auth_server_name_when_commands_are_off(self) -> None:
+        self.store.set_remote_channel_state("mailru", {"uidvalidity": 77, "last_uid": 0})
+        router = build_router(lambda goal: {})
+        imap = FakeIMAP({1: self._plain_message(body=b"/goal secret text", auth="exim-f-canary-30; auth=pass smtp.auth=x", extra_auth="mx.mail.ru; dkim=pass header.d=example.org")})
+        adapter = self._adapter(lambda: imap, command_router=router)
+        self.settings = replace(self.settings, mailru_commands_enabled=False)
+        adapter = self._adapter(lambda: imap, command_router=router)
+        with self.assertLogs("app.mailru_adapter", level="INFO") as logs:
+            adapter.poll_once()
+        text = "\n".join(logs.output)
+        self.assertIn("headers=2 top_server=exim-f-canary-30", text)
+        self.assertNotIn("secret text", text)
+        self.assertNotIn("dkim=pass", text)
+
     def test_forged_dkim_pass_below_the_trusted_fail_is_ignored(self) -> None:
         # The trusted server puts its own header on top; a header the sender wrote sits below it.
         self.store.set_remote_channel_state("mailru", {"uidvalidity": 77, "last_uid": 0})
