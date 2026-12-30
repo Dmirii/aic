@@ -20,7 +20,7 @@ def _load(path: Path):
 
 class ControlFixturesTests(unittest.TestCase):
     def test_sales_totals_match_key(self) -> None:
-        rows = list(csv.DictReader((FIXTURES / "data" / "sales.csv").open(encoding="utf-8"), delimiter=";"))
+        rows = list(csv.DictReader((FIXTURES / "tables" / "sales.csv").open(encoding="utf-8"), delimiter=";"))
         totals: dict[str, int] = {}
         for row in rows:
             totals[row["book"]] = totals.get(row["book"], 0) + int(row["amount"])
