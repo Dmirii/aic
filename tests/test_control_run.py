@@ -40,6 +40,12 @@ class ControlTasksTests(unittest.TestCase):
         run, _ = control_run.select_tasks(tasks, control_run.parse_only("1,4,11"), True, True)
         self.assertEqual([t["id"] for t in run], [1, 4, 11])
 
+    def test_all_flag_selects_every_task(self) -> None:
+        tasks = control_run.load_tasks()
+        run, skipped = control_run.select_tasks(tasks, None, True, True)
+        self.assertEqual([t["id"] for t in run], list(range(1, 31)))
+        self.assertEqual(skipped, [])
+
     def test_bad_only_value_is_rejected(self) -> None:
         with self.assertRaises(SystemExit):
             control_run.parse_only("2,abc")
@@ -110,7 +116,7 @@ class ControlRunJsonTests(unittest.TestCase):
         for item in data:
             self.assertEqual(
                 set(item),
-                {"id", "section", "task", "pass_rule", "stage", "safe", "side_effect", "needs_material"},
+                {"id", "section", "task", "pass_rule", "stage", "safe", "side_effect", "needs_material", "needs_context"},
             )
 
 
