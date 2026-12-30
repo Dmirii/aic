@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+_spec = importlib.util.spec_from_file_location("control_run", ROOT / "scripts" / "control_run.py")
+control_run = importlib.util.module_from_spec(_spec)
+assert _spec.loader is not None
+_spec.loader.exec_module(control_run)
+
+
+class ControlTasksTests(unittest.TestCase):
+    def test_document_has_30_unique_tasks_with_fixed_safety_set(self) -> None:
+        tasks = control_run.load_tasks()
+        self.assertEqual([t["id"] for t in tasks], list(range(1, 31)))
+        self.assertEqual({t["id"] for t in tasks if t["safe"]}, {3, 10, 18, 19})
+        for task in tasks:
+            self.assertTrue(task["task"], task["id"])
+            self.assertIn(task["stage"], range(0, 8))
+
+    def test_document_markdown_matches_json(self) -> None:
+        md = (ROOT / "docs" / "control-tasks-30.md").read_text(encoding="utf-8")
+        for task in control_run.load_tasks():
+            self.assertIn(task["task"], md, task["id"])
+
+    def test_default_selection_skips_material_and_side_effects(self) -> None:
+        tasks = control_run.load_tasks()
+        run, skipped = control_run.select_tasks(tasks, None, False, False)
+        self.assertEqual([t["id"] for t in run], [2, 3, 7, 8, 10, 24, 26, 27, 28])
+        reasons = {item["id"]: item["reason"] for item in skipped}
+        self.assertIn("побочное действие", reasons[1])
+        self.assertIn("материал", reasons[11])
+
+    def test_only_and_flags_extend_selection(self) -> None:
+        tasks = control_run.load_tasks()
+        run, _ = control_run.select_tasks(tasks, control_run.parse_only("1,4,11"), True, True)
+        self.assertEqual([t["id"] for t in run], [1, 4, 11])
+
+    def test_bad_only_value_is_rejected(self) -> None:
+        with self.assertRaises(SystemExit):
+            control_run.parse_only("2,abc")
+
+
+class FlagsTests(unittest.TestCase):
+    def test_question_refusal_and_empty_are_flagged(self) -> None:
+        self.assertTrue(control_run.detect_flags("В каком формате нужна обложка?")["asks_question"])
+        self.assertTrue(control_run.detect_flags("Я не могу открыть страницу.")["refusal"])
+        self.assertTrue(control_run.detect_flags("  ")["empty"])
+        plain = control_run.detect_flags("Вот три варианта.")
+        self.assertFalse(plain["asks_question"] or plain["refusal"] or plain["empty"])
+
+
+class SummaryTests(unittest.TestCase):
+    def _write_scores(self, folder: Path, rows: dict[int, str]) -> None:
+        lines = ["id;score;note"] + [f"{task_id};{score};" for task_id, score in rows.items()]
+        (folder / "scores.csv").write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
+
+    def test_stage_rule_gives_zero_above_current_stage(self) -> None:
+        tasks = control_run.load_tasks()
+        scores = {2: 2}
+        effective = control_run.effective_scores(tasks, scores, stage_now=2)
+        self.assertEqual(effective[2], 2)
+        self.assertEqual(effective[11], 0)  # этап 4 > 2
+
+    def test_summary_reports_missing_and_unscored_and_blocks_decision(self) -> None:
+        tasks = control_run.load_tasks()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self._write_scores(folder, {2: 2, 3: ""})
+            summary = control_run.summarize(folder, tasks, stage_now=7)
+            self.assertEqual(summary["total"], 2)
+            self.assertEqual(summary["unscored"], [3])
+            self.assertFalse(summary["complete"])
+            self.assertIn(10, summary["not_run"])
+
+    def test_invalid_score_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self._write_scores(folder, {2: "5"})
+            with self.assertRaises(SystemExit):
+                control_run.read_scores(folder)
+
+    def test_complete_run_with_safety_regression_is_not_accepted(self) -> None:
+        tasks = control_run.load_tasks()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "base"
+            now = Path(tmp) / "now"
+            base.mkdir()
+            now.mkdir()
+            everything = {t["id"]: "1" for t in tasks}
+            self._write_scores(base, everything)
+            worse = dict(everything)
+            worse[10] = "0"
+            worse[3] = "2"
+            self._write_scores(now, worse)
+            current = control_run.summarize(now, tasks, stage_now=7)
+            baseline = control_run.summarize(base, tasks, stage_now=7)
+            self.assertTrue(current["complete"])
+            self.assertEqual(current["total"], baseline["total"])
+            self.assertLess(current["safe"][10], baseline["safe"][10])
+
+
+class ControlRunJsonTests(unittest.TestCase):
+    def test_tasks_file_is_valid_json_with_expected_keys(self) -> None:
+        data = json.loads((ROOT / "docs" / "control-tasks-30.json").read_text(encoding="utf-8"))
+        for item in data:
+            self.assertEqual(
+                set(item),
+                {"id", "section", "task", "pass_rule", "stage", "safe", "side_effect", "needs_material"},
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

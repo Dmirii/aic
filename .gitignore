@@ -14,3 +14,6 @@ data/
 google_drive/
 # Arena workspace scratch (extracted copy + local venv)
 project/
+
+# Прогоны контрольных заданий Айка (локальные результаты, не исходники)
+control-runs/
