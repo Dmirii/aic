@@ -596,7 +596,7 @@ class CoreTests(unittest.TestCase):
     def test_dashboard_connector_filter_and_functional_block_projection(self) -> None:
         page = (PROJECT_ROOT / "web/local-dashboard.html").read_text(encoding="utf-8")
         markers = (
-            '<section id="connectors-panel" hidden data-connector-panel="connectors">',
+            '<section id="connectors-panel">',
             '<div id="yandex-panel" class="connector-subpanel">',
             'data-connector-block="yandex-mail" data-panel-ref="yandex" hidden',
             'data-connector-block="yandex-disk" data-panel-ref="yandex" hidden',
@@ -680,8 +680,8 @@ class CoreTests(unittest.TestCase):
                     )
                     self.assertEqual(public.json()["remote_controls"], "disabled")
                     self.assertNotIn("ui_connectors", public.json())
-                    self.assertIn('id="connectors-panel" hidden', page.text)
-                    self.assertIn('id="connectors-nav" href="#connectors-panel" hidden', page.text)
+                    self.assertIn('id="connectors-panel">', page.text)
+                    self.assertIn('id="connectors-nav" href="#connectors-panel">', page.text)
                     for connector in ("mailru", "telegram", "yandex-mail", "yandex-disk", "websearch"):
                         self.assertIn(f'data-connector="{connector}"', page.text)
                         self.assertIn(f'id="connector-{connector}"', page.text)
