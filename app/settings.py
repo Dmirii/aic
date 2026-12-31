@@ -160,6 +160,7 @@ class Settings:
     gap_proposal_daily_limit: int = 5
     searxng_base_url: str = "http://127.0.0.1:8888"
     searxng_safesearch: int = 0  # SearXNG safesearch: 0 off, 1 moderate, 2 strict
+    chat_agent_enabled: bool = True  # AIC_CHAT_AGENT_ENABLED: each local chat turn may run the in-task loop
     search_max_results: int = 10
     research_max_pages: int = 5
     search_max_requests_per_day: int = 25
@@ -356,6 +357,7 @@ class Settings:
             gap_proposal_daily_limit=_positive_int("AIC_GAP_PROPOSAL_DAILY_LIMIT", 5, minimum=1, maximum=50),
             searxng_base_url=searxng_base_url,
             searxng_safesearch=_safesearch_level(),
+            chat_agent_enabled=_boolean("AIC_CHAT_AGENT_ENABLED", True),
             search_max_results=_positive_int("AIC_SEARCH_MAX_RESULTS", 10, minimum=1, maximum=20),
             research_max_pages=_positive_int("AIC_SEARCH_MAX_PAGES", 5, minimum=1, maximum=20),
             search_max_requests_per_day=_positive_int(

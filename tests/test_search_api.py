@@ -68,6 +68,7 @@ class SearchApiTests(unittest.TestCase):
                 search_provider_id="searxng",
                 searxng_base_url="http://127.0.0.1:8888",
                 search_max_results=4,
+                chat_agent_enabled=False,
                 research_max_pages=1,
                 search_max_requests_per_day=2,
             )

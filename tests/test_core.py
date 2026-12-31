@@ -58,6 +58,7 @@ class CoreTests(unittest.TestCase):
             Settings.from_env(),
             database_path=root / "assistant.sqlite3",
             local_files_root=root / "data" / "aic-files",
+            chat_agent_enabled=False,  # the in-task chat loop has its own tests; these assert plain chat calls
         )
         self.store = SQLiteStore(self.settings.database_path)
         self.store.initialize()

@@ -64,6 +64,7 @@ class ModelRegistryTests(unittest.TestCase):
                 model="alpha:latest",
                 database_path=root / "assistant.sqlite3",
                 local_files_root=root / "data" / "aic-files",
+                chat_agent_enabled=False,
             )
         self.store = SQLiteStore(self.settings.database_path)
         self.store.initialize()

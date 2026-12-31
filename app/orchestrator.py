@@ -5,7 +5,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import re
-from typing import Any, Literal
+import logging
+from typing import Any, Callable, Literal
 from uuid import UUID
 
 from .channels import Channel
@@ -111,6 +112,8 @@ class _SearchPlan:
 
 # Skill selected for the current local-chat turn; read by `_generate_reply` only for the local channel.
 _SKILL_BLOCK: ContextVar[str | None] = ContextVar("aic_skill_block", default=None)
+logger = logging.getLogger(__name__)
+_TASK_BLOCK: ContextVar[str | None] = ContextVar("aic_task_block", default=None)
 SKILL_USAGE_REPLY = "Напишите так: /skill <имя> <запрос>. Список скиллов — в блоке «09 / СКИЛЛЫ»."
 SKILL_BODY_MAX = 6000
 _SKILL_CHOICE_SYSTEM = (
@@ -148,6 +151,8 @@ class Orchestrator:
         self.scheduler = scheduler or ResourceScheduler()
         self.research_workflow = research_workflow
         self.telemetry = RuntimeTelemetry()
+        # Optional in-task loop for local chat turns (`task_agent.run_chat_turn`); None keeps plain chat.
+        self.task_loop: Callable[[str], dict[str, Any]] | None = None
 
     def _identity_prefix(self) -> str:
         """Global owner-level profile shared by every channel; channel rules follow it."""
@@ -176,11 +181,29 @@ class Orchestrator:
         skill_reply, text, block = self._skill_for_turn(text, session_key)
         if skill_reply is not None:
             return ChatReply(reply=skill_reply, search_status="not_used")
+        task_block = self._run_task_loop(text)
         token = _SKILL_BLOCK.set(block)
+        task_token = _TASK_BLOCK.set(task_block)
         try:
             return self._answer(normalized_channel, session_key, text)
         finally:
+            _TASK_BLOCK.reset(task_token)
             _SKILL_BLOCK.reset(token)
+
+    def _run_task_loop(self, text: str) -> str | None:
+        """Let the model plan steps for this turn; the reply block carries what the steps found.
+
+        Never raises: a loop failure must not break plain chat.
+        """
+        if self.task_loop is None:
+            return None
+        try:
+            from .task_agent import chat_turn_block
+
+            return chat_turn_block(self.task_loop(text))
+        except Exception:  # noqa: BLE001 - the chat answer still goes out without the loop
+            logger.warning("Chat task loop failed; answering without it.")
+            return None
 
     def _skill_for_turn(self, text: str, session_key: str) -> tuple[str | None, str, str | None]:
         """Return (fixed reply or None, text to answer, skill block or None).
@@ -796,6 +819,9 @@ class Orchestrator:
         skill_block = _SKILL_BLOCK.get() if is_local else None
         if skill_block:
             system_prompt += skill_block
+        task_block = _TASK_BLOCK.get() if is_local else None
+        if task_block:
+            system_prompt += task_block
         if history_context is not None or history_search_performed:
             if channel != Channel.LOCAL or not isinstance(history_search_performed, bool):
                 raise ValueError("Saved-history context is valid only for explicit local-chat recall.")
