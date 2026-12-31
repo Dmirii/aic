@@ -11,7 +11,6 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass
-from pathlib import Path
 
 APP_ID_RE = re.compile(r"[a-z][a-z0-9_]{1,30}")
 TOKEN_RE = re.compile(r"[A-Za-z0-9_./:=+,@%-]{1,200}")
@@ -47,7 +46,8 @@ def parse_trusted_apps(raw: str | None) -> dict[str, str]:
         app_id, path = app_id.strip(), path.strip()
         if not sep or not APP_ID_RE.fullmatch(app_id) or not path:
             raise ValueError("AIC_TRUSTED_APPS: each entry must be id=absolute_path.")
-        if not (Path(path).is_absolute() or re.match(r"^[A-Za-z]:[\\/]", path)):
+        # Absolute on either system: POSIX "/..." or a Windows drive "C:\\...". Path.is_absolute() differs by OS.
+        if not (path.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", path)):
             raise ValueError("AIC_TRUSTED_APPS: program paths must be absolute.")
         apps[app_id] = path
     return apps
