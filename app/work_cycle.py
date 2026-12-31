@@ -30,7 +30,8 @@ from .connectors import _PLACEHOLDER_RE, SEND_ACTION, SEND_ROLE, ConnectorRegist
 from .database import SQLiteStore
 from .scheduler import BackgroundDeferred, ResourceScheduler
 from .skills import SkillError, SkillStore
-from .task_files import TaskFileError, relative_label, write_task_file
+from .task_files import TaskFileError, relative_label, task_folder, write_task_file
+from .trusted_apps import AppError, describe, run_trusted
 from .task_policy import EXECUTABLE_KINDS, Decision
 
 logger = logging.getLogger(__name__)
@@ -65,6 +66,9 @@ _FAILURE_REASONS = {
     "unknown_action": "такое действие не поддерживается",
     "no_web_connector": "веб-поиск не подключён",
     "skill_missing": "указанный скилл не найден",
+    "app_not_trusted": "программа не в списке доверенных",
+    "app_missing": "программа не найдена или не запускается",
+    "app_timeout": "программа работала дольше допустимого времени",
 }
 _DRAFT_SYSTEM_PROMPT = (
     "Ты помогаешь владельцу готовить внутренние черновики. Пиши кратко, по-русски, "
@@ -343,6 +347,8 @@ class WorkCycle:
             return self._deliver(candidate, _load_params(candidate))
         if kind == "file.write_task":
             return self._write_file(candidate, _load_params(candidate))
+        if kind == "app.run":
+            return self._run_app(candidate, _load_params(candidate))
         if kind == "connector.call":
             params = _load_params(candidate)
             role = self.connectors.action_role_for(params["connector_id"], params["action"])
@@ -376,6 +382,26 @@ class WorkCycle:
             # The message is fixed and owner-safe; it says what was refused, never a full system path.
             raise ConnectorUnavailable("file_refused") from exc
         return f"Записан файл: {relative_label(path, self.task_files_root)}"
+
+    def _run_app(self, candidate: dict[str, Any], params: dict[str, Any]) -> str:
+        """Run a trusted program in this task's folder. Only the exit code and bounded output are kept."""
+
+        if self.task_files_root is None:
+            raise ConnectorUnavailable("files_unavailable")
+        program = self.connectors.trusted_apps.get(params["app"])
+        if program is None:
+            raise ConnectorUnavailable("app_not_trusted")
+        try:
+            folder = task_folder(self.task_files_root, candidate["work_item_id"])
+            result = run_trusted(program, list(params["args"]), folder)
+        except (AppError, TaskFileError) as exc:
+            raise ConnectorUnavailable(getattr(exc, "code", "file_refused")) from None
+        self._journal("work_app_run", f"{params['app']}: exit {result.exit_code}", candidate["work_item_id"])
+        return (
+            f"Программа {params['app']} завершилась с кодом {result.exit_code}.\n"
+            f"{result.stdout}"
+            + (f"\nОшибки:\n{result.stderr}" if result.stderr.strip() else "")
+        )
 
     def _reply_with_result(self, work_item_id: str, output: Any) -> None:
         """A finished task answers in its own channel. A failed send is journaled, the task stays completed."""

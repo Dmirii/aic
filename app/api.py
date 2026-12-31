@@ -547,6 +547,7 @@ def create_app(
         skill_store=SkillStore(),
         scheduler=orchestrator.scheduler,
     )
+    connector_registry.trusted_apps = dict(settings.trusted_apps)  # roadmap 18: the owner's list only
     if settings.chat_agent_enabled:
         # Autonomy in chat: the model plans steps; each step goes through the same gate and cycle.
         orchestrator.task_loop = lambda text: run_chat_turn(store, connector_registry, chat_model, work_cycle, text)

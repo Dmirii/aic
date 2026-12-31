@@ -39,6 +39,12 @@ ACTION_RULES: dict[str, ActionRule] = {
     "journal.write": ActionRule(TaskLevel.DRAFT, summary="Append to the local journal"),
     "memory.propose": ActionRule(TaskLevel.DRAFT, summary="Propose unverified memory candidates"),
     "memory.task_write": ActionRule(TaskLevel.DRAFT, summary="Save a verified fact in this task's memory"),
+    # Owner decision 2026-12-31: every run needs its own approval, which shows the exact command line.
+    "app.run": ActionRule(
+        TaskLevel.CONFIRMED_ACTION,
+        per_action_approval=True,
+        summary="Run a trusted program from the owner's list, in this task's folder",
+    ),
     "file.write_task": ActionRule(
         TaskLevel.CONFIRMED_ACTION, summary="Write a text file only inside this task's folder in the AIC folder"
     ),
@@ -77,6 +83,7 @@ EXECUTABLE_KINDS: frozenset[str] = frozenset(
         "external.send_message",
         "connector.call",
         "file.write_task",
+        "app.run",
     }
 )
 

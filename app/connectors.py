@@ -23,6 +23,7 @@ from xml.etree import ElementTree
 
 from .skills import NAME_RE as SKILL_NAME_RE
 from .task_files import MAX_TASK_FILE_BYTES, check_content, check_file_name
+from .trusted_apps import check_app, check_args
 from .search_provider import SearchRequest
 
 READ_ACTIONS: frozenset[str] = frozenset({"search", "list", "read", "rate"})
@@ -42,6 +43,7 @@ _PLACEHOLDER_RE = re.compile(r"\{([a-z][a-z0-9_]{0,39})(?:\[([a-z][a-z0-9_]{0,39
 # Step kinds that use the registry, with the parameters each one accepts.
 STEP_KINDS_WITH_PARAMS = frozenset(
     {
+        "app.run",
         "web.search",
         "source.read_connector",
         "external.send_message",
@@ -131,6 +133,8 @@ class CallableConnector:
 class ConnectorRegistry:
     def __init__(self) -> None:
         self._connectors: dict[str, Connector] = {}
+        # Owner's trusted programs (roadmap 18): id -> absolute path. Empty means no program can run.
+        self.trusted_apps: dict[str, str] = {}
 
     def register(self, connector: Connector) -> None:
         spec = connector.spec
@@ -402,6 +406,12 @@ class ConnectorRegistry:
             if unknown:
                 raise ValueError("This action does not accept these parameters.")
             return canonical
+        if action_kind == "app.run":
+            # A trusted program by its short id, and plain argument tokens; never a path or a command line.
+            if not isinstance(params, dict):
+                raise ValueError("This action needs parameters.")
+            app_id = check_app(params.get("app"), self.trusted_apps)
+            return {"app": app_id, "args": check_args(params.get("args"))}
         if action_kind == "file.write_task":
             # Only a plain file name and text content; the folder is always this task's own (see app/task_files.py).
             file_name = check_file_name(params.get("file_name"))
