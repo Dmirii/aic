@@ -66,7 +66,8 @@ class WorkEndToEndTests(unittest.TestCase):
 
     def test_owner_runs_global_task_from_approval_to_kill_switch(self) -> None:
         async def scenario(client) -> None:
-            # Default-off: nothing runs before the owner enables the cycle.
+            # The cycle is on by default; this test starts from an explicit stop.
+            await client.put("/v1/work-cycle", json={"enabled": False})
             self.assertEqual((await client.get("/v1/work-cycle")).json()["enabled"], False)
 
             item = (
@@ -117,6 +118,7 @@ class WorkEndToEndTests(unittest.TestCase):
 
     def test_remote_clients_cannot_reach_the_work_registry(self) -> None:
         async def scenario(client) -> None:
+            self.store.set_work_cycle_enabled(False)  # the cycle is on by default; remote calls must not turn it on
             remote = httpx.ASGITransport(app=self.app, client=("10.0.0.7", 40000))
             async with httpx.AsyncClient(transport=remote, base_url="http://127.0.0.1:8000") as outside:
                 for method, path in (

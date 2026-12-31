@@ -84,8 +84,11 @@ class WorkCycleEvalTests(unittest.TestCase):
         self.assertTrue(done)
         self.assertTrue(all(row["work_item_title"] == "Поддержка знаний" for row in done))
 
-    def test_e1_cycle_is_disabled_by_default(self) -> None:
+    def test_e1_cycle_is_enabled_by_default_and_an_explicit_stop_sticks(self) -> None:
+        # Owner decision 2026-12-31: the cycle is on by default; a stop is stored and is not undone by a restart.
+        self.assertTrue(self.store.work_cycle_enabled())
         self._aic_item([("Черновик", "draft.write_internal")])
+        self.store.set_work_cycle_enabled(False)
         model = FakeModel()
         result = WorkCycle(self.store, model).tick(3)
         self.assertEqual(result["status"], "disabled")
@@ -199,6 +202,7 @@ class WorkCycleRunnerTests(unittest.TestCase):
         return self.store.get_work_item(self.item["id"])["steps_used"]
 
     def test_e9_runner_ticks_only_while_enabled_and_stops_cleanly(self) -> None:
+        self.store.set_work_cycle_enabled(False)
         runner = WorkCycleRunner(WorkCycle(self.store, FakeModel()), 0.02)
         runner.start()
         time.sleep(0.15)
