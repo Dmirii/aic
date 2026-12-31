@@ -46,7 +46,8 @@ class StepKindCatalogTests(unittest.TestCase):
             "external.send_message": {"connector_id", "action", "chat_id", "template"},
         }
         # connector.call is the generic kind for the planner; the owner's form lists only hand-picked kinds.
-        self.assertEqual(set(required) | {"connector.call"}, STEP_KINDS_WITH_PARAMS)
+        # app.run is proposed by the model only (roadmap 18), so it is not in the owner's form either.
+        self.assertEqual(set(required) | {"connector.call", "app.run"}, STEP_KINDS_WITH_PARAMS)
         for kind, names in required.items():
             with self.subTest(kind=kind):
                 fields = {field["name"] for field in self.catalog[kind]["fields"]}

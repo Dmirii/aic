@@ -8,6 +8,7 @@ import re
 from urllib.parse import urlsplit
 
 from .email_utils import normalize_mailbox_address
+from .trusted_apps import parse_trusted_apps
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -161,6 +162,7 @@ class Settings:
     searxng_base_url: str = "http://127.0.0.1:8888"
     searxng_safesearch: int = 0  # SearXNG safesearch: 0 off, 1 moderate, 2 strict
     chat_agent_enabled: bool = True  # AIC_CHAT_AGENT_ENABLED: each local chat turn may run the in-task loop
+    trusted_apps: dict = field(default_factory=dict)  # AIC_TRUSTED_APPS: id -> absolute program path (roadmap 18)
     search_max_results: int = 10
     research_max_pages: int = 5
     search_max_requests_per_day: int = 25
@@ -358,6 +360,7 @@ class Settings:
             searxng_base_url=searxng_base_url,
             searxng_safesearch=_safesearch_level(),
             chat_agent_enabled=_boolean("AIC_CHAT_AGENT_ENABLED", True),
+            trusted_apps=parse_trusted_apps(os.getenv("AIC_TRUSTED_APPS")),
             search_max_results=_positive_int("AIC_SEARCH_MAX_RESULTS", 10, minimum=1, maximum=20),
             research_max_pages=_positive_int("AIC_SEARCH_MAX_PAGES", 5, minimum=1, maximum=20),
             search_max_requests_per_day=_positive_int(

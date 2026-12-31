@@ -38,10 +38,12 @@ class PermissionMatrixTests(unittest.TestCase):
                 "memory.propose",
                 "web.search",
                 "source.read_connector",
+                "app.run",  # roadmap 18: trusted programs, one owner approval per run
                 "connector.call",
                 "memory.task_write",
                 "external.send_message",
                 "file.write_task",
+                "app.run",
             },
         )
 
