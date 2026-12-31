@@ -132,7 +132,11 @@ class SearXNGSearchProvider:
         *,
         timeout_seconds: float = 8.0,
         transport: httpx.BaseTransport | None = None,
+        safesearch: int = 0,
     ) -> None:
+        if isinstance(safesearch, bool) or safesearch not in (0, 1, 2):
+            raise ValueError("safesearch must be 0, 1 or 2.")
+        self._safesearch = str(safesearch)
         self._base_url = _validate_loopback_http_url(base_url)
         if not 1 <= timeout_seconds <= 30:
             raise ValueError("timeout_seconds must be between 1 and 30.")
@@ -158,7 +162,7 @@ class SearXNGSearchProvider:
             "q": request.query,
             "format": "json",
             "pageno": "1",
-            "safesearch": "0",
+            "safesearch": self._safesearch,
         }
         if request.language:
             form["language"] = request.language
@@ -238,7 +242,7 @@ class SearXNGSearchProvider:
             "format": "json",
             "categories": "images",
             "pageno": "1",
-            "safesearch": "0",
+            "safesearch": self._safesearch,
         }
         try:
             with self._client.stream(

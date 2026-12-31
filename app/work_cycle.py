@@ -28,6 +28,7 @@ from typing import Any, Callable
 from .artifacts import ArtifactStore
 from .connectors import _PLACEHOLDER_RE, SEND_ACTION, SEND_ROLE, ConnectorRegistry, ConnectorUnavailable
 from .database import SQLiteStore
+from .scheduler import BackgroundDeferred, ResourceScheduler
 from .skills import SkillError, SkillStore
 from .task_files import TaskFileError, relative_label, write_task_file
 from .task_policy import EXECUTABLE_KINDS, Decision
@@ -82,6 +83,7 @@ class WorkCycle:
         step_timeout_seconds: float = STEP_TIMEOUT_SECONDS,
         task_files_root: Path | None = None,
         skill_store: SkillStore | None = None,
+        scheduler: ResourceScheduler | None = None,
     ) -> None:
         self.store = store
         self.model = model
@@ -93,6 +95,8 @@ class WorkCycle:
         self.clock = clock or (lambda: datetime.now().astimezone())
         self.connectors = connectors if connectors is not None else ConnectorRegistry()
         self.artifacts = artifacts if artifacts is not None else ArtifactStore(store)
+        # Model calls from the cycle run through this gate, so interactive chat keeps priority.
+        self.scheduler = scheduler if scheduler is not None else ResourceScheduler()
 
     def tick(self, max_steps: int = 1) -> dict[str, Any]:
         if not self.store.work_cycle_enabled():
@@ -162,6 +166,12 @@ class WorkCycle:
                 self._notify_failure(candidate, exc.code)
                 held += 1
                 continue
+            except BackgroundDeferred:
+                # Interactive work has priority: the step goes back to authorized and runs on a later tick.
+                self.store.release_step(step_id)
+                self._journal("work_step_deferred", f"{kind}: interactive work first", candidate["work_item_id"])
+                held += 1
+                continue
             except Exception:  # noqa: BLE001 - keep the cycle alive; the detail stays out of the journal
                 logger.warning("Work step %s failed during execution.", step_id)
                 self.store.fail_step(step_id, "execution_failed")
@@ -180,6 +190,10 @@ class WorkCycle:
             executed.append({"step_id": step_id, "action_kind": kind})
 
         return {"status": "ran", "executed": len(executed), "held": held, "steps": executed}
+
+    def _background_chat(self, messages: list[dict[str, str]]) -> str:
+        """A model call as a background step: deferred while interactive work is waiting."""
+        return self.scheduler.run_background(lambda interrupt: self.model.chat(messages))
 
     def _skill(self, name: str) -> Any:
         """A skill by name from the skill store; None when there is no store or no such skill."""
@@ -299,7 +313,7 @@ class WorkCycle:
                     ),
                 },
             ]
-            text = str(self.model.chat(messages)).strip()
+            text = str(self._background_chat(messages)).strip()
             if file_name:
                 text = _strip_code_fence(text)
             self._save_output(candidate, {"text": text})

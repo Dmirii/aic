@@ -50,6 +50,7 @@ from .local_files import (
     pick_windows_folder,
 )
 from .ollama_client import OllamaClient, OllamaUnavailable
+from .scheduler import InteractiveModel
 from .orchestrator import Orchestrator
 from .portable_import import PortableBundleError, PreparedPortableImport, prepare_portable_import
 from .preview_tokens import PreviewTokens
@@ -417,6 +418,7 @@ def create_app(
         search_provider = search_provider or SearXNGSearchProvider(
             settings.searxng_base_url,
             timeout_seconds=settings.search_timeout_seconds,
+            safesearch=settings.searxng_safesearch,
         )
         if getattr(search_provider, "provider_id", None) != "searxng":
             raise ValueError("Configured search provider must match the owner-selected searxng provider.")
@@ -435,6 +437,8 @@ def create_app(
             raise ValueError("A search provider or fetcher cannot be injected while web search is disabled.")
         research_workflow = None
     orchestrator = Orchestrator(settings, store, model_provider, research_workflow=research_workflow, skill_store=skill_store)
+    # Goal planning is an interactive request: it goes through the same gate as chat.
+    interactive_model = InteractiveModel(model_provider, orchestrator.scheduler)
     task_runner = TaskRunner(store, orchestrator.scheduler)
     image_search = None
     if search_provider is not None and getattr(search_provider, "provider_id", None) == "searxng":
@@ -445,7 +449,7 @@ def create_app(
             connector_registry,
             goal_templates,
             goal,
-            model=model_provider,
+            model=interactive_model,
             gap_limit=settings.gap_proposal_daily_limit,
         )
 
@@ -539,6 +543,7 @@ def create_app(
         artifacts=artifact_store,
         task_files_root=settings.local_files_root,
         skill_store=SkillStore(),
+        scheduler=orchestrator.scheduler,
     )
     work_cycle_runner = WorkCycleRunner(
         work_cycle,
@@ -1331,7 +1336,7 @@ def create_app(
                 connector_registry,
                 goal_templates,
                 body.goal,
-                model=model_provider,
+                model=interactive_model,
                 gap_limit=settings.gap_proposal_daily_limit,
             )
         except ValueError as exc:

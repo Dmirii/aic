@@ -12,6 +12,24 @@ class BackgroundDeferred(RuntimeError):
     """A background step must checkpoint and wait for interactive capacity."""
 
 
+class InteractiveModel:
+    """A model view for interactive requests (goal planning from chat or the API).
+
+    Its calls run through run_interactive, so they take priority over background steps.
+    It exposes only what the planner uses: chat and model_available.
+    """
+
+    def __init__(self, provider, scheduler: "ResourceScheduler") -> None:
+        self._provider = provider
+        self._scheduler = scheduler
+
+    def chat(self, messages):
+        return self._scheduler.run_interactive(lambda: self._provider.chat(messages))
+
+    def model_available(self) -> bool:
+        return bool(self._provider.model_available())
+
+
 class ResourceScheduler:
     """One-at-a-time, interactive-first gate for model/resource-heavy work.
 
