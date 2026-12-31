@@ -41,6 +41,7 @@ from .connectors import (
     cbr_rates_connector,
     search_provider_connector,
 )
+from .task_agent import run_chat_turn
 from .work_cycle import WorkCycle, WorkCycleRunner
 from .model_registry import ModelCatalogUnavailable, ModelRegistry, ModelRegistryError, ModelSelectionError
 from .local_files import (
@@ -439,6 +440,7 @@ def create_app(
     orchestrator = Orchestrator(settings, store, model_provider, research_workflow=research_workflow, skill_store=skill_store)
     # Goal planning is an interactive request: it goes through the same gate as chat.
     interactive_model = InteractiveModel(model_provider, orchestrator.scheduler)
+    chat_model = interactive_model  # chat planning calls are interactive too
     task_runner = TaskRunner(store, orchestrator.scheduler)
     image_search = None
     if search_provider is not None and getattr(search_provider, "provider_id", None) == "searxng":
@@ -545,6 +547,9 @@ def create_app(
         skill_store=SkillStore(),
         scheduler=orchestrator.scheduler,
     )
+    if settings.chat_agent_enabled:
+        # Autonomy in chat: the model plans steps; each step goes through the same gate and cycle.
+        orchestrator.task_loop = lambda text: run_chat_turn(store, connector_registry, chat_model, work_cycle, text)
     work_cycle_runner = WorkCycleRunner(
         work_cycle,
         settings.work_cycle_interval_seconds,
