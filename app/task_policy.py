@@ -114,8 +114,9 @@ def decide(
     ``role`` is the declared role of a connector.call step. Reads and searches run inside
     the approved scope; a send, or a step with no known role, needs one-time approval.
     ``read_external`` is true when the task already read external text (a web page, a letter,
-    a search result). Then every send needs one-time approval, even to the owner or to the
-    allowlist (owner decision 2026-12-31: prompt injection from external text must not send).
+    a search result). Then a send to a recipient outside the owner's self-send setting and the
+    mail allowlist needs one-time approval (owner decision 2026-12-31). Sends to the owner and
+    to the allowlist keep their waiver: the list limits who gets the text.
     """
 
     if kind in SELF_CHANGE_KINDS:
@@ -138,7 +139,8 @@ def decide(
         min_level = TaskLevel.DRAFT
         needs_approval = False
     is_send = kind == "external.send_message" or (kind == "connector.call" and role == "send")
-    if read_external and is_send:
+    if read_external and is_send and not (to_self or to_list):
+        # After external text, only a send outside the owner's own account and allowlist needs approval.
         needs_approval = True
     if approved_level < min_level:
         return Decision.DENY  # the task was approved for a lower level

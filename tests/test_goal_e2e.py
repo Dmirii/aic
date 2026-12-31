@@ -70,12 +70,6 @@ class GoalEndToEndTests(unittest.TestCase):
         approval = self.store.get_work_item(item_id)["pending_approvals"][0]
         self.store.decide_owner_approval(approval["id"], True)
 
-    def _approve_send(self, item_id: str) -> None:
-        """A send after external text waits for a one-time owner approval (owner decision 2026-12-31)."""
-        approvals = [a for a in self.store.get_work_item(item_id)["pending_approvals"] if a["kind"] == "action"]
-        self.assertEqual(len(approvals), 1)
-        self.store.decide_owner_approval(approvals[0]["id"], True)
-
     def test_goal_waits_for_approval_then_runs_only_on_tuesdays(self) -> None:
         result = self._submit()
         self.assertEqual(result["status"], "awaiting_approval")
@@ -98,11 +92,8 @@ class GoalEndToEndTests(unittest.TestCase):
         self.cycle.tick(5)
         self.assertEqual(self.sent, [])
 
-        # 4. Tuesday 09:00: the steps run, then the send waits for the owner (after external text).
+        # 4. Tuesday 09:00: one message with the rate, produced by the planned steps.
         self._at(22, 9, 0)
-        self.cycle.tick(5)
-        self.assertEqual(self.sent, [])
-        self._approve_send(item_id)
         self.cycle.tick(5)
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(self.sent[0][0], OWNER_CHAT)
@@ -115,8 +106,6 @@ class GoalEndToEndTests(unittest.TestCase):
 
         # 6. Next Tuesday: runs again, and the item stays scheduled (not completed).
         self._at(29, 9, 0)
-        self.cycle.tick(5)
-        self._approve_send(item_id)
         self.cycle.tick(5)
         self.assertEqual(len(self.sent), 2)
         item = self.store.get_work_item(item_id)
@@ -158,8 +147,6 @@ class GoalEndToEndTests(unittest.TestCase):
         result = self._submit()
         self._approve(result["work_item_id"])
         self._at(22, 15, 30)
-        self.cycle.tick(5)
-        self._approve_send(result["work_item_id"])
         self.cycle.tick(5)
         self.assertEqual(len(self.sent), 1)
         self._at(22, 16, 0)

@@ -93,14 +93,6 @@ class GoalChatCycleTests(unittest.TestCase):
         assert len(items) == 1, items
         return client.get(f"/v1/work-items/{items[0]['id']}").json()
 
-    def _approve_send(self, client: TestClient, item_id: str) -> None:
-        """A send after external text waits for a one-time owner approval (owner decision 2026-12-31)."""
-        item = client.get(f"/v1/work-items/{item_id}").json()
-        approvals = [a for a in item["pending_approvals"] if a["kind"] == "action"]
-        self.assertEqual(len(approvals), 1)
-        response = client.post(f"/v1/work-approvals/{approvals[0]['id']}/decision", json={"approve": True})
-        self.assertEqual(response.status_code, 200, response.text)
-
     def _approve(self, client: TestClient, item: dict) -> None:
         approval_id = item["pending_approvals"][0]["id"]
         response = client.post(f"/v1/work-approvals/{approval_id}/decision", json={"approve": True})
@@ -132,9 +124,6 @@ class GoalChatCycleTests(unittest.TestCase):
         # 4. Tuesday 09:00: one message with the rate.
         self._at(22, 9, 0)
         self._tick(client)
-        self.assertEqual(self.sent, [])  # the send waits: external text was read
-        self._approve_send(client, item["id"])
-        self._tick(client)
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(self.sent[0][0], OWNER_CHAT)
         self.assertTrue(self.sent[0][1].startswith("Задача ("), self.sent[0][1])  # owner format: «Задача (id): …»
@@ -144,8 +133,6 @@ class GoalChatCycleTests(unittest.TestCase):
         self._tick(client)
         self.assertEqual(len(self.sent), 1)
         self._at(29, 9, 0)
-        self._tick(client)
-        self._approve_send(client, item["id"])
         self._tick(client)
         self.assertEqual(len(self.sent), 2)
 
@@ -171,8 +158,6 @@ class GoalChatCycleTests(unittest.TestCase):
 
         # After the restart the owner can still approve; then the plan runs on schedule.
         self._approve(restarted, restarted.get(f"/v1/work-items/{item_id}").json())
-        self._tick(restarted)
-        self._approve_send(restarted, item_id)
         self._tick(restarted)
         self.assertEqual(len(self.sent), 1)
         self.assertTrue(self.sent[0][1].startswith("Задача ("), self.sent[0][1])

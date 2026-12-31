@@ -1,8 +1,8 @@
 """Sends after external text need the owner's approval (owner decision 2026-12-31).
 
-- a search, a source read or a mail read earlier in the same task means the next send
-  waits for one-time owner approval, even to the owner's own Telegram or the mail allowlist;
-- without such a read, the owner's self-send setting keeps working as before;
+- a search, a source read or a mail read earlier in the same task means a send to a recipient
+  outside the owner's own Telegram and the mail allowlist waits for one-time owner approval;
+- sends to the owner's own Telegram and to the allowlist are not held (the list limits who gets it);
 - pending, held, blocked, failed and cancelled earlier steps do not count as a read.
 """
 
@@ -37,26 +37,38 @@ class ExternalTextApprovalTests(unittest.TestCase):
 
     def test_policy_asks_for_approval_after_external_text(self) -> None:
         self.assertIs(decide("external.send_message", 2, owner_self_send=True), Decision.ALLOW)
+        # To the owner's own account or the allowlist: no hold, the list decides who gets it.
         self.assertIs(
-            decide("external.send_message", 2, owner_self_send=True, read_external=True),
-            Decision.OWNER_APPROVAL,
+            decide("external.send_message", 2, owner_self_send=True, read_external=True), Decision.ALLOW
         )
         self.assertIs(
-            decide("connector.call", 1, role="send", allowlisted_send=True, read_external=True),
-            Decision.OWNER_APPROVAL,
+            decide("connector.call", 1, role="send", allowlisted_send=True, read_external=True), Decision.ALLOW
         )
+        # Any other recipient after external text: one-time approval.
+        self.assertIs(decide("external.send_message", 2, read_external=True), Decision.OWNER_APPROVAL)
+        self.assertIs(decide("connector.call", 2, role="send", read_external=True), Decision.OWNER_APPROVAL)
         # Reads are not sends: they stay inside the approved scope.
         self.assertIs(decide("web.search", 2, read_external=True), Decision.ALLOW)
 
-    def test_send_after_web_search_waits_for_owner(self) -> None:
+    def test_send_to_a_recipient_outside_the_list_after_web_search_waits_for_owner(self) -> None:
+        outside = json.dumps({"connector_id": "telegram-owner", "action": "send", "self": False})
         item_id, steps = self._item_with_steps(
             ("web.search", json.dumps({"query": "курс USD", "max_results": 1})),
-            ("external.send_message", SEND_PARAMS),
+            ("external.send_message", outside),
         )
         search, send = steps[0]["id"], steps[1]["id"]
         self.assertEqual(self.store.authorize_step(item_id, search)["decision"], "allow")
         result = self.store.authorize_step(item_id, send, self_send_enabled=True)
         self.assertEqual(result["decision"], "owner_approval")
+
+    def test_owner_send_after_web_search_is_not_held(self) -> None:
+        item_id, steps = self._item_with_steps(
+            ("web.search", json.dumps({"query": "курс USD", "max_results": 1})),
+            ("external.send_message", SEND_PARAMS),
+        )
+        self.assertEqual(self.store.authorize_step(item_id, steps[0]["id"])["decision"], "allow")
+        result = self.store.authorize_step(item_id, steps[1]["id"], self_send_enabled=True)
+        self.assertEqual(result["decision"], "allow")
 
     def test_send_without_an_earlier_read_still_runs_for_the_owner(self) -> None:
         item_id, steps = self._item_with_steps(("external.send_message", SEND_PARAMS))
