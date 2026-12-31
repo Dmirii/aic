@@ -3229,6 +3229,16 @@ class SQLiteStore:
                 )
         return cursor.rowcount == 1
 
+    def release_step(self, step_id: str) -> None:
+        """Give a running step back to authorized (deferred for interactive work). It keeps its one step budget."""
+
+        with self._connection() as connection:
+            with connection:
+                connection.execute(
+                    "UPDATE work_steps SET status = 'authorized', updated_at = ? WHERE id = ? AND status = 'running'",
+                    (_now(), step_id),
+                )
+
     def complete_step(self, step_id: str, summary: str) -> None:
         timestamp = _now()
         with self._connection() as connection:

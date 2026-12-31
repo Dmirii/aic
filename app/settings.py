@@ -78,6 +78,13 @@ def _telegram_user_ids(name: str) -> frozenset[int]:
     return identifiers
 
 
+def _safesearch_level() -> int:
+    raw = os.getenv("AIC_SEARXNG_SAFESEARCH", "0").strip()
+    if raw not in {"0", "1", "2"}:
+        raise ValueError("AIC_SEARXNG_SAFESEARCH must be 0, 1 or 2")
+    return int(raw)
+
+
 def _loopback_http_url(name: str, default: str) -> str:
     value = os.getenv(name, default).strip()
     if not value or len(value) > 300:
@@ -152,6 +159,7 @@ class Settings:
     image_per_command: int = 3
     gap_proposal_daily_limit: int = 5
     searxng_base_url: str = "http://127.0.0.1:8888"
+    searxng_safesearch: int = 0  # SearXNG safesearch: 0 off, 1 moderate, 2 strict
     search_max_results: int = 10
     research_max_pages: int = 5
     search_max_requests_per_day: int = 25
@@ -347,6 +355,7 @@ class Settings:
             image_per_command=_positive_int("AIC_IMAGE_PER_COMMAND", 3, minimum=1, maximum=5),
             gap_proposal_daily_limit=_positive_int("AIC_GAP_PROPOSAL_DAILY_LIMIT", 5, minimum=1, maximum=50),
             searxng_base_url=searxng_base_url,
+            searxng_safesearch=_safesearch_level(),
             search_max_results=_positive_int("AIC_SEARCH_MAX_RESULTS", 10, minimum=1, maximum=20),
             research_max_pages=_positive_int("AIC_SEARCH_MAX_PAGES", 5, minimum=1, maximum=20),
             search_max_requests_per_day=_positive_int(
