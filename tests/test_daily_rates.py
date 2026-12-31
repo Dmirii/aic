@@ -110,6 +110,13 @@ class DailyRateTests(unittest.TestCase):
     def _status(self):
         return self.store.get_work_item(self.item_id)
 
+    def _approve_pending_sends(self) -> int:
+        """The send waits after external text (owner decision 2026-12-31): the owner approves it once."""
+        approvals = [a for a in self._status()["pending_approvals"] if a["kind"] == "action"]
+        for approval in approvals:
+            self.store.decide_owner_approval(approval["id"], True)
+        return len(approvals)
+
     def test_d2_chain_runs_at_schedule_time_not_before(self) -> None:
         self.store.set_work_schedule(self.item_id, "09:00")
         self.cycle.tick(3)  # 08:59: not due
@@ -120,6 +127,11 @@ class DailyRateTests(unittest.TestCase):
         for _ in range(3):
             self.cycle.tick(1)
         self.assertEqual(self.fetches, 1)
+        # After external text the send waits for the owner: nothing is sent yet.
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self._status()["steps"][2]["status"], "awaiting_approval")
+        self.assertEqual(self._approve_pending_sends(), 1)
+        self.cycle.tick(3)
         self.assertEqual(self.sent, [(OWNER_CHAT, f"Задача ({self.item_id[:8]}): Курс USD/RUB: 82.7624 ₽ на 21.12.2026")])
         memory = self.store.get_task_memory(self.item_id)
         self.assertEqual(memory["usd_rub"]["value"]["rate_rub"], 82.7624)
@@ -130,12 +142,16 @@ class DailyRateTests(unittest.TestCase):
         self._at(21, 9, 0)
         for _ in range(3):
             self.cycle.tick(1)
+        self.assertEqual(self._approve_pending_sends(), 1)
+        self.cycle.tick(3)
         self.cycle.tick(3)  # same day: nothing more
         self.assertEqual(len(self.sent), 1)
 
         self._at(22, 9, 0)
         for _ in range(3):
             self.cycle.tick(1)
+        self.assertEqual(self._approve_pending_sends(), 1)
+        self.cycle.tick(3)
         self.assertEqual(len(self.sent), 2)
         self.assertEqual(self._status()["last_run_date"], "2026-12-22")
         self.assertEqual(self._status()["steps_used"], 3)

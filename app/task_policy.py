@@ -103,6 +103,7 @@ def decide(
     owner_self_send: bool = False,
     role: str | None = None,
     allowlisted_send: bool = False,
+    read_external: bool = False,
 ) -> Decision:
     """Return the policy decision for one planned step.
 
@@ -112,6 +113,9 @@ def decide(
     the owner setting allows it; such a message needs only draft-level task scope.
     ``role`` is the declared role of a connector.call step. Reads and searches run inside
     the approved scope; a send, or a step with no known role, needs one-time approval.
+    ``read_external`` is true when the task already read external text (a web page, a letter,
+    a search result). Then every send needs one-time approval, even to the owner or to the
+    allowlist (owner decision 2026-12-31: prompt injection from external text must not send).
     """
 
     if kind in SELF_CHANGE_KINDS:
@@ -133,6 +137,9 @@ def decide(
     if to_self or to_list:
         min_level = TaskLevel.DRAFT
         needs_approval = False
+    is_send = kind == "external.send_message" or (kind == "connector.call" and role == "send")
+    if read_external and is_send:
+        needs_approval = True
     if approved_level < min_level:
         return Decision.DENY  # the task was approved for a lower level
     if needs_approval and not action_approved:
