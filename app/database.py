@@ -3177,8 +3177,12 @@ class SQLiteStore:
         allowed_kinds: frozenset[str] | set[str],
         skip_step_ids: set[str],
         local_date: str | None = None,
+        work_item_id: str | None = None,
     ) -> dict[str, Any] | None:
-        """Next step the cycle may act on: pending, already authorized, or approved by the owner."""
+        """Next step the cycle may act on: pending, already authorized, or approved by the owner.
+
+        With `work_item_id` only that task's steps are considered (used by the in-task loop).
+        """
 
         kinds = sorted(allowed_kinds)
         if not kinds:
@@ -3186,6 +3190,11 @@ class SQLiteStore:
         kind_marks = ",".join("?" for _ in kinds)
         skip = sorted(skip_step_ids)
         skip_marks = ",".join("?" for _ in skip) or "''"
+        item_clause = ""
+        item_args: tuple[str, ...] = ()
+        if work_item_id is not None:
+            item_clause = "AND s.work_item_id = ?"
+            item_args = (work_item_id,)
         # A scheduled item runs its steps only during its daily run (started on its day).
         schedule_clause = ""
         schedule_args: tuple[str, ...] = ()
@@ -3213,8 +3222,9 @@ class SQLiteStore:
                           WHERE p.work_item_id = s.work_item_id AND p.position < s.position AND p.status != 'done'
                       )
                       {schedule_clause}
+                      {item_clause}
                     ORDER BY i.priority DESC, i.created_at, s.position LIMIT 1""",
-                (*kinds, *skip, _now(), *schedule_args),
+                (*kinds, *skip, _now(), *schedule_args, *item_args),
             ).fetchone()
         return dict(row) if row else None
 

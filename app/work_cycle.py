@@ -98,7 +98,7 @@ class WorkCycle:
         # Model calls from the cycle run through this gate, so interactive chat keeps priority.
         self.scheduler = scheduler if scheduler is not None else ResourceScheduler()
 
-    def tick(self, max_steps: int = 1) -> dict[str, Any]:
+    def tick(self, max_steps: int = 1, work_item_id: str | None = None) -> dict[str, Any]:
         if not self.store.work_cycle_enabled():
             return {"status": "disabled", "executed": 0, "held": 0, "steps": []}
         try:
@@ -112,7 +112,7 @@ class WorkCycle:
         skipped: set[str] = set()
         for _ in range(max_steps):
             candidate = self.store.next_pending_step(
-                EXECUTABLE_KINDS, skipped, self.clock().date().isoformat()
+                EXECUTABLE_KINDS, skipped, self.clock().date().isoformat(), work_item_id=work_item_id
             )
             if candidate is None:
                 break
@@ -183,7 +183,8 @@ class WorkCycle:
             duration_ms = round((time.perf_counter() - started) * 1000)
             self.store.record_step_result(step_id, output)
             self.store.complete_step(step_id, candidate["step_title"])
-            finished = self.store.complete_item_if_done(candidate["work_item_id"])
+            # In-task loop mode keeps the task open; the loop closes it when the model reports done.
+            finished = work_item_id is None and self.store.complete_item_if_done(candidate["work_item_id"])
             self._journal("work_step_done", f"{kind}: {candidate['step_title']}; {duration_ms} мс", candidate["work_item_id"])
             if finished:
                 self._reply_with_result(candidate["work_item_id"], output)
