@@ -68,7 +68,8 @@ class DailyRateTests(unittest.TestCase):
         self.registry = ConnectorRegistry()
         self.registry.register(cbr_rates_connector(fetch))
         self.registry.register(
-            TelegramOwnerConnector(lambda chat, text: self.sent.append((chat, text)), frozenset({OWNER_CHAT}), lambda: True)
+            TelegramOwnerConnector(lambda chat, text: self.sent.append((chat, text)), frozenset({OWNER_CHAT}), lambda: True,
+                                   self_send_enabled=True)  # the production default (AIC_TELEGRAM_SELF_SEND_ENABLED)
         )
         self.cycle = WorkCycle(
             self.store,

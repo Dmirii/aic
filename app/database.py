@@ -437,6 +437,31 @@ def _is_allowlisted_send(step: Any) -> bool:
     return isinstance(params, dict) and params.get("allowlisted") is True
 
 
+def _has_external_read_before(connection: sqlite3.Connection, work_item_id: str, position: int) -> bool:
+    """True when an earlier step of this task already read external text (search, source, mail read).
+
+    Only steps that ran or were authorized count; pending, held, blocked, failed and cancelled steps
+    did not read anything.
+    """
+    rows = connection.execute(
+        """SELECT action_kind, params_json FROM work_steps
+           WHERE work_item_id = ? AND position < ? AND status IN ('authorized', 'running', 'done')""",
+        (work_item_id, position),
+    ).fetchall()
+    for row in rows:
+        kind = row["action_kind"]
+        if kind in ("web.search", "source.read_connector"):
+            return True
+        if kind == "connector.call":
+            try:
+                stored = json.loads(row["params_json"] or "{}")
+            except (TypeError, ValueError):
+                stored = {}
+            if isinstance(stored, dict) and stored.get("role") in ("read", "search"):
+                return True
+    return False
+
+
 def _is_owner_self_send(step: Any) -> bool:
     """True only for a stored step that the connector marked as a send to the owner."""
     try:
@@ -3045,6 +3070,7 @@ class SQLiteStore:
             owner_self_send=owner_self_send,
             role=step_role,
             allowlisted_send=_is_allowlisted_send(step),
+            read_external=_has_external_read_before(connection, work_item_id, step["position"]),
         )
         reason = "outside_policy"
         # Spending needs an owner-set money budget for the task; the default is 0.
