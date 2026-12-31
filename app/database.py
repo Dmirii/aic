@@ -3137,11 +3137,12 @@ class SQLiteStore:
     _WORK_CYCLE_KEY = "work_cycle_enabled"
 
     def work_cycle_enabled(self) -> bool:
+        """On by default (owner decision 2026-12-31). An explicit stop (`/stop`, kill switch) stores "0" and sticks."""
         with self._connection() as connection:
             row = connection.execute(
                 "SELECT value FROM schema_meta WHERE key = ?", (self._WORK_CYCLE_KEY,)
             ).fetchone()
-        return bool(row) and row["value"] == "1"
+        return True if row is None else row["value"] == "1"
 
     def set_work_cycle_enabled(self, enabled: bool) -> bool:
         with self._connection() as connection:
