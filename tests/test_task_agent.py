@@ -62,7 +62,6 @@ class TaskLoopTests(unittest.TestCase):
         item_id = self._item()
         model = SequenceModel(DRAFT, "Черновик текста заметок.", DONE)
         result = run_task_loop(self.store, self.connectors, model, self._cycle(model), item_id, "Подготовить заметки")
-        self.assertEqual(self.store.get_work_item(item_id)["status"], "active")  # open until the model says done
         self.assertEqual(result, {"outcome": "done", "answer": "Черновик готов.", "executed": 1})
         # The second round sees the finished step's result as data.
         self.assertIn("Черновик текста заметок.", model.prompts[2][1]["content"])
@@ -88,6 +87,8 @@ class TaskLoopTests(unittest.TestCase):
         model = SequenceModel(DRAFT)
         result = run_task_loop(self.store, self.connectors, model, self._cycle(model), item_id, "Заметки", max_steps=2)
         self.assertEqual(result, {"outcome": "limit", "executed": 2})
+        # Still open: the loop closes the task only when the model says done.
+        self.assertEqual(self.store.get_work_item(item_id)["status"], "active")
 
     def test_unfinished_text_is_not_done(self) -> None:
         item_id = self._item()
