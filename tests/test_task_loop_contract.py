@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -77,3 +78,41 @@ class PlainReplyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ResumeAfterOwnerDecisionTests(unittest.TestCase):
+    """Review 2 Jan, next-step 4: a chat task waiting for the owner resumes the loop after the decision."""
+
+    def test_chat_task_resumes_after_the_owner_approves_the_waiting_step(self) -> None:
+        import json
+        from unittest import mock
+        from app.artifacts import ArtifactStore
+        from app.database import SQLiteStore
+        from app.task_agent import run_chat_turn
+        from app.work_cycle import WorkCycle
+        from tests.test_chat_task_loop import SequenceModel
+        import tempfile
+        from pathlib import Path
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        store = SQLiteStore(root / "assistant.sqlite3")
+        store.initialize()
+        store.set_work_cycle_enabled(True)
+        connectors = ConnectorRegistry()
+        connectors.trusted_apps = {"py": sys.executable}
+        call = json.dumps({"tool": "app.run", "arguments": {"app": "py", "args": "--version"}})
+        model = SequenceModel(call, '{"done": true, "answer": "Версия проверена.", "goal_met": true, "missing": ""}')
+        cycle = WorkCycle(store, model, connectors=connectors,
+                          artifacts=ArtifactStore(store, root=root / "artifacts"), task_files_root=root)
+        first = run_chat_turn(store, connectors, model, cycle, "проверь версию python")
+        self.assertEqual(first["outcome"], "owner_needed")
+        item = store.list_work_items(status="active")[0]
+        self.assertEqual(item["execution"], "loop")
+        approval = store.get_work_item(item["id"])["pending_approvals"][0]
+        store.decide_owner_approval(approval["id"], True)
+        cycle.tick(3)  # the approved step runs
+        cycle.tick(3)  # the task resumes: the model is asked again and finishes
+        self.assertEqual(store.get_work_item(item["id"])["status"], "completed")
+        self.assertEqual(len(model.calls), 2, "the resumed round asks the model once more")

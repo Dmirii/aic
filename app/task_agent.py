@@ -316,9 +316,10 @@ def run_chat_turn(
     session = CHAT_SESSION.get()
 
     def open_item() -> str:
+        # Loop mode: when a step waits for the owner, the task stays open and resumes after the decision.
         item = store.create_work_item(
             text[:80], text, origin="user", requested_level=2, step_budget=max_steps,
-            reply_channel="chat" if session else None, reply_session=session,
+            reply_channel="chat" if session else None, reply_session=session, execution="loop",
         )
         return item["id"]
 
