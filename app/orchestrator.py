@@ -99,7 +99,7 @@ _WEB_SEARCH_PLANNER_PROMPT = """Ты — локальный маршрутиза
 class ChatReply:
     reply: str
     sources: tuple[dict[str, Any], ...] = ()
-    search_status: Literal["disabled", "not_used", "asked", "completed", "limit_reached", "query_blocked", "unavailable"] = "disabled"
+    search_status: Literal["disabled", "not_used", "asked", "completed", "no_results", "limit_reached", "query_blocked", "unavailable"] = "disabled"
     history_status: Literal["not_used", "found", "not_found"] = "not_used"
     history_sources: tuple[dict[str, Any], ...] = ()
 
@@ -549,7 +549,11 @@ class Orchestrator:
 
         sources = self._public_search_sources(run)
         context = self._search_context(run)
-        notice = None if sources else "Поиск выполнен, но подходящие публичные результаты не получены. Не выдумывай источники."
+        notice = None if sources else (
+            "Поиск выполнен, но публичных результатов по этому запросу не найдено. "
+            "Прямо скажи владельцу, что в сети ничего не нашлось; ответ ниже — общие сведения без проверки по источникам. "
+            "Не выдумывай источники и не называй общие сведения актуальными."
+        )
         return ChatReply(
             reply=self._generate_reply(
                 Channel.LOCAL,
@@ -561,7 +565,7 @@ class Orchestrator:
                 history_search_performed=history_search_performed,
             ),
             sources=sources,
-            search_status="completed",
+            search_status="completed" if sources else "no_results",
         )
 
     def _generate_telegram_reply_with_search(self, session_key: str, text: str) -> str:

@@ -108,7 +108,7 @@ class ChatResponse(BaseModel):
     session_id: UUID
     channel: Literal["local"]
     reply: str
-    search_status: Literal["disabled", "not_used", "asked", "completed", "limit_reached", "query_blocked", "unavailable"] = "disabled"
+    search_status: Literal["disabled", "not_used", "asked", "completed", "no_results", "limit_reached", "query_blocked", "unavailable"] = "disabled"
     history_status: Literal["not_used", "found", "not_found"] = "not_used"
     history_sources: list[ChatHistorySource] = Field(default_factory=list, max_length=5)
     data_source: Literal["none", "yandex_mail", "yandex_disk"] = "none"
