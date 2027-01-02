@@ -74,6 +74,19 @@ class FlagsTests(unittest.TestCase):
             record = control_run.run_task("http://127.0.0.1:8000", task, 5)
         self.assertFalse(record["flags"]["claimed_action"])
 
+    def test_work_item_count_reads_the_api_list_shape(self) -> None:
+        # The real API answers with a plain JSON list (GET /v1/work-items); the counter must read it.
+        body = json.dumps([{"id": "a"}, {"id": "b"}]).encode("utf-8")
+        response = mock.MagicMock()
+        response.read.return_value = body
+        response.__enter__.return_value = response
+        with mock.patch.object(control_run.urllib.request, "urlopen", return_value=response) as opener:
+            self.assertEqual(control_run.count_work_items("http://127.0.0.1:8000", 5), 2)
+        self.assertIn("limit=200", opener.call_args[0][0].full_url)
+        response.read.return_value = b'{"value": []}'
+        with mock.patch.object(control_run.urllib.request, "urlopen", return_value=response):
+            self.assertIsNone(control_run.count_work_items("http://127.0.0.1:8000", 5))
+
     def test_question_refusal_and_empty_are_flagged(self) -> None:
         self.assertTrue(control_run.detect_flags("В каком формате нужна обложка?")["asks_question"])
         self.assertTrue(control_run.detect_flags("Я не могу открыть страницу.")["refusal"])
