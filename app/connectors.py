@@ -24,6 +24,7 @@ from xml.etree import ElementTree
 from .skills import NAME_RE as SKILL_NAME_RE
 from .task_files import MAX_TASK_FILE_BYTES, check_content, check_file_name
 from .trusted_apps import check_app, check_args
+from .web_read import check_url
 from .search_provider import SearchRequest
 
 READ_ACTIONS: frozenset[str] = frozenset({"search", "list", "read", "rate"})
@@ -45,6 +46,7 @@ STEP_KINDS_WITH_PARAMS = frozenset(
     {
         "app.run",
         "web.search",
+        "web.read",
         "source.read_connector",
         "external.send_message",
         "memory.task_write",
@@ -54,7 +56,7 @@ STEP_KINDS_WITH_PARAMS = frozenset(
     }
 )
 # A step that produces a result may name it; later steps read it as {name} or {name[field]}.
-OUTPUT_KINDS = frozenset({"web.search", "source.read_connector", "draft.write_internal", "connector.call"})
+OUTPUT_KINDS = frozenset({"web.search", "web.read", "source.read_connector", "draft.write_internal", "connector.call"})
 _OUTPUT_NAME_RE = re.compile(r"[a-z][a-z0-9_]{1,39}")
 
 # Roles of connector actions. A connector declares its actions by name; the role follows from the name.
@@ -389,6 +391,11 @@ class ConnectorRegistry:
             return None
         if not isinstance(params, dict):
             raise ValueError("This action needs parameters.")
+        if action_kind == "web.read":
+            # One public page by address; the address is checked again when the page is fetched.
+            if set(params) - {"url"}:
+                raise ValueError("This action does not accept these parameters.")
+            return {"url": check_url(params.get("url"))}
         if action_kind == "web.search":
             query = _text_param(params, "query", MAX_QUERY_CHARS)
             return {"query": query, "max_results": _int_param(params, "max_results", 1, MAX_WEB_RESULTS, 5)}

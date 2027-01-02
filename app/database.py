@@ -450,7 +450,7 @@ def _has_external_read_before(connection: sqlite3.Connection, work_item_id: str,
     ).fetchall()
     for row in rows:
         kind = row["action_kind"]
-        if kind in ("web.search", "source.read_connector"):
+        if kind in ("web.search", "web.read", "source.read_connector"):
             return True
         if kind == "connector.call":
             try:
