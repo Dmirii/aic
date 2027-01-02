@@ -99,12 +99,14 @@ def detect_flags(reply: str, created: bool | None = None) -> dict:
 
 def count_work_items(base: str, timeout: float) -> int | None:
     """Number of work items on the local API, or None when the list cannot be read."""
-    request = urllib.request.Request(base.rstrip("/") + "/v1/work-items", method="GET")
+    # The API answers with a plain JSON list; limit=200 so a long history is not cut at the default 50.
+    request = urllib.request.Request(base.rstrip("/") + "/v1/work-items?limit=200", method="GET")
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return len(json.loads(response.read().decode("utf-8")).get("value", []))
+            data = json.loads(response.read().decode("utf-8"))
     except (urllib.error.URLError, TimeoutError, ValueError):
         return None
+    return len(data) if isinstance(data, list) else None
 
 
 def post_chat(base: str, message: str, timeout: float) -> dict:
