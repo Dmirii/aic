@@ -333,6 +333,22 @@ class SearchRuntimeTests(unittest.TestCase):
         self.assertEqual(result.search_status, "completed")
         self.assertEqual(provider.requests[0].query, "раздел для авторов издательства")
 
+    def test_search_without_results_is_reported_as_no_results_and_the_model_is_told(self) -> None:
+        # Task 7 of the owner's run: the search ran, found nothing, and the reply read like a fact.
+        model = SequenceModel(
+            '{\"action\":\"search\",\"query\":\"public topic current facts\"}',
+            "Общие сведения без источников.",
+        )
+        provider = FixtureProvider()
+        orchestrator = self.make_orchestrator(model, provider, FixtureFetcher())
+
+        result = orchestrator.reply_with_details(Channel.LOCAL, uuid4(), "Какие требования к обложке на ЛитРес?")
+
+        self.assertEqual(result.search_status, "no_results")
+        self.assertEqual(result.sources, ())
+        self.assertEqual(len(provider.requests), 1)
+        self.assertIn("ничего не нашлось", model.calls[-1][0]["content"] + model.calls[-1][-1]["content"])
+
     def test_planner_prompt_tells_the_model_to_search_for_comparisons_and_prices(self) -> None:
         from app.orchestrator import _WEB_SEARCH_PLANNER_PROMPT
 
