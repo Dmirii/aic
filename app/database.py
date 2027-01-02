@@ -3346,7 +3346,10 @@ class SQLiteStore:
                 )
 
     def complete_item_if_done(self, work_item_id: str) -> bool:
-        """A one-off task with every step done becomes completed. Scheduled tasks keep running daily."""
+        """A one-off step task with every step done becomes completed. Scheduled tasks keep running daily.
+
+        Loop-mode tasks are closed only by the model's goal check (the loop), never by their steps alone.
+        """
 
         timestamp = _now()
         with self._connection() as connection:
@@ -3354,6 +3357,7 @@ class SQLiteStore:
                 cursor = connection.execute(
                     """UPDATE work_items SET status = 'completed', completed_at = ?, updated_at = ?
                        WHERE id = ? AND status = 'active' AND schedule_time IS NULL
+                         AND execution = 'steps'
                          AND EXISTS (SELECT 1 FROM work_steps WHERE work_item_id = ?)
                          AND NOT EXISTS (SELECT 1 FROM work_steps WHERE work_item_id = ? AND status <> 'done')""",
                     (timestamp, timestamp, work_item_id, work_item_id, work_item_id),
