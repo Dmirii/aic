@@ -102,7 +102,7 @@ class WorkCycle:
         # Model calls from the cycle run through this gate, so interactive chat keeps priority.
         self.scheduler = scheduler if scheduler is not None else ResourceScheduler()
 
-    def tick(self, max_steps: int = 1, work_item_id: str | None = None) -> dict[str, Any]:
+    def tick(self, max_steps: int = 1, work_item_id: str | None = None, after_failed: bool = False) -> dict[str, Any]:
         if not self.store.work_cycle_enabled():
             return {"status": "disabled", "executed": 0, "held": 0, "steps": []}
         try:
@@ -116,7 +116,8 @@ class WorkCycle:
         skipped: set[str] = set()
         for _ in range(max_steps):
             candidate = self.store.next_pending_step(
-                EXECUTABLE_KINDS, skipped, self.clock().date().isoformat(), work_item_id=work_item_id
+                EXECUTABLE_KINDS, skipped, self.clock().date().isoformat(), work_item_id=work_item_id,
+                after_failed=after_failed,
             )
             if candidate is None:
                 break

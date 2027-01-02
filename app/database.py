@@ -3179,6 +3179,7 @@ class SQLiteStore:
         skip_step_ids: set[str],
         local_date: str | None = None,
         work_item_id: str | None = None,
+        after_failed: bool = False,
     ) -> dict[str, Any] | None:
         """Next step the cycle may act on: pending, already authorized, or approved by the owner.
 
@@ -3193,6 +3194,9 @@ class SQLiteStore:
         skip_marks = ",".join("?" for _ in skip) or "''"
         item_clause = ""
         item_args: tuple[str, ...] = ()
+        # The in-task loop (after_failed) lets the model try another step after a failed one; each loop step
+        # is a separate proposal, not a continuation of the failed step's output.
+        earlier_ok = "'done', 'failed'" if after_failed else "'done'"
         if work_item_id is not None:
             item_clause = "AND s.work_item_id = ?"
             item_args = (work_item_id,)
@@ -3220,7 +3224,7 @@ class SQLiteStore:
                       -- Without this a second tick could write a file before its draft exists (2026-12-29).
                       AND NOT EXISTS (
                           SELECT 1 FROM work_steps p
-                          WHERE p.work_item_id = s.work_item_id AND p.position < s.position AND p.status != 'done'
+                          WHERE p.work_item_id = s.work_item_id AND p.position < s.position AND p.status NOT IN ({earlier_ok})
                       )
                       {schedule_clause}
                       {item_clause}
@@ -3306,6 +3310,16 @@ class SQLiteStore:
                     (timestamp, work_item_id),
                 ).rowcount
                 return {"action": "paused" if paused else "held", "work_item_id": work_item_id}
+
+    def step_failure_code(self, step_id: str) -> str | None:
+        """The fixed failure code of a failed step (never provider text), or None."""
+
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT summary FROM step_results WHERE step_id = ? AND status = 'failed'",
+                (step_id,),
+            ).fetchone()
+        return row["summary"] if row else None
 
     def fail_step(self, step_id: str, summary: str) -> None:
         timestamp = _now()
