@@ -39,6 +39,10 @@ def _no_template_model() -> PlanningModel:
     return PlanningModel({"template": None, "time": None, "weekdays": None, "topic": None, "source": None})
 
 
+def _unavailable_model() -> _Model:
+    return _Model(available=False)
+
+
 def _registry(*, telegram: bool = True, owner_ids: frozenset[int] = frozenset({OWNER_CHAT})) -> ConnectorRegistry:
     registry = ConnectorRegistry()
     registry.register(cbr_rates_connector(lambda url: b""))
@@ -166,15 +170,20 @@ class GoalServiceTests(unittest.TestCase):
         self.assertEqual(result["status"], "proposal")
         self.assertEqual(self.store.list_work_items(), [])
 
-    def test_unknown_goal_gives_proposal(self) -> None:
-        result = self._submit("испеки пиццу", model=_no_template_model())
+    def test_unknown_goal_without_a_working_model_gives_proposal(self) -> None:
+        result = self._submit("испеки пиццу", model=_unavailable_model())
         self.assertEqual(result["status"], "proposal")
         self.assertTrue(any("шаблон" in entry for entry in result["missing"]))
         self.assertEqual(self.store.list_work_items(), [])
 
+    def test_unknown_goal_with_a_working_model_waits_for_owner_as_loop_task(self) -> None:
+        result = self._submit("испеки пиццу", model=_no_template_model())
+        self.assertEqual(result["status"], "awaiting_approval")
+        self.assertEqual(self.store.get_work_item(result["work_item_id"])["execution"], "loop")
+
     def test_gap_proposals_respect_daily_limit(self) -> None:
-        first = self._submit("испеки пиццу", gap_limit=1, model=_no_template_model())
-        second = self._submit("налей чай", gap_limit=1, model=_no_template_model())
+        first = self._submit("испеки пиццу", gap_limit=1, model=_unavailable_model())
+        second = self._submit("налей чай", gap_limit=1, model=_unavailable_model())
         self.assertEqual(first["status"], "proposal")
         self.assertEqual(second["status"], "proposal_limit_reached")
 

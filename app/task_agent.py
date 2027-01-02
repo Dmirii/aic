@@ -11,7 +11,8 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
-from .connectors import ConnectorRegistry
+from .connectors import ConnectorRegistry, ConnectorUnavailable
+from .scheduler import BackgroundDeferred
 from .database import SQLiteStore
 from .tool_call import ToolCallError, parse_tool_call
 from .tool_registry import PROPOSABLE_TOOLS, propose_step
@@ -161,7 +162,7 @@ def run_task_loop(
             if executed == 0:
                 # A plain answer: nothing ran, so there is no goal to check.
                 if work_item_id is not None:
-                    store.complete_item_if_done(work_item_id)
+                    store.complete_item_goal_met(work_item_id)
                 return finish("done", answer=answer, goal_met=True)
             goal_met, missing = _goal_verdict(raw)
             if goal_met is True:
@@ -224,6 +225,54 @@ def chat_turn_block(result: dict[str, Any]) -> str | None:
     if outcome != "done" or result.get("goal_met") is not True:
         lines.append("Скажи владельцу честно, что выполнено и что нет.")
     return "\n".join(lines)
+
+
+class _BackgroundModel:
+    """Each model call of a loop task goes through the scheduler, so interactive chat keeps priority."""
+
+    def __init__(self, model: Any, scheduler: Any) -> None:
+        self._model = model
+        self._scheduler = scheduler
+
+    def chat(self, messages: list[dict[str, str]]) -> str:
+        return self._scheduler.run_background(lambda interrupt: self._model.chat(messages))
+
+
+def run_loop_item(
+    store: SQLiteStore,
+    connectors: ConnectorRegistry,
+    model: Any,
+    cycle: WorkCycle,
+    item: dict[str, Any],
+    scheduler: Any,
+) -> dict[str, Any]:
+    """One pass of an approved loop-mode task. Any outcome except a wait for the owner pauses the task.
+
+    A pause keeps the task and its steps; the owner decides whether to resume it. The report goes to the
+    channel the task came from.
+    """
+
+    try:
+        result = run_task_loop(
+            store, connectors, _BackgroundModel(model, scheduler), cycle, item["id"], item["goal"]
+        )
+    except BackgroundDeferred:
+        raise  # interactive work first: the cycle tries again on a later tick
+    except Exception:  # noqa: BLE001 - a broken pass must not retry on every tick
+        store.set_work_item_status(item["id"], "pause")
+        cycle._journal("task_loop_failed", "execution failed", item["id"])
+        return {"outcome": "failed", "goal_met": None, "report": None}
+    if result.get("goal_met") is True:
+        # A goal answered without any step has no finished step to close it; close the task here.
+        store.set_work_item_status(item["id"], "complete")
+    elif result.get("outcome") != "owner_needed":
+        store.set_work_item_status(item["id"], "pause")
+    report = result.get("report") or ""
+    try:
+        cycle.deliver_to_reply_channel(item, f"Задача «{item['title']}»\n\n{report}"[:3000])
+    except ConnectorUnavailable as exc:
+        cycle._journal("work_reply_failed", f"reply: {exc.code}", item["id"])
+    return result
 
 
 def run_chat_turn(

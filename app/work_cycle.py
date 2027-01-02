@@ -110,6 +110,8 @@ class WorkCycle:
         except Exception:  # noqa: BLE001 - cleanup failure must not stop the cycle
             logger.warning("Connector artifact cleanup failed; it will retry on the next tick.")
         self._start_due_daily_runs()
+        if work_item_id is None:
+            self._run_loop_items()
         max_steps = max(1, min(int(max_steps), MAX_TICK_STEPS))
         executed: list[dict[str, str]] = []
         held = 0
@@ -403,6 +405,20 @@ class WorkCycle:
             f"{result.stdout}"
             + (f"\nОшибки:\n{result.stderr}" if result.stderr.strip() else "")
         )
+
+    def _run_loop_items(self) -> None:
+        """Approved loop-mode tasks (goals without a template): the model plans their steps, one task per tick."""
+
+        from .task_agent import run_loop_item  # imported here: task_agent itself imports this module
+
+        for item in self.store.list_loop_items_to_run():
+            if self.store.open_step_count(item["id"]) > 0:
+                continue  # a step waits for the owner or for the cycle; the loop resumes when they are done
+            try:
+                run_loop_item(self.store, self.connectors, self.model, self, item, self.scheduler)
+            except BackgroundDeferred:
+                self._journal("task_loop_deferred", "interactive work first", item["id"])
+            return
 
     def _reply_with_result(self, work_item_id: str, output: Any) -> None:
         """A finished task answers in its own channel. A failed send is journaled, the task stays completed."""

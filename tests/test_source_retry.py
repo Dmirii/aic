@@ -155,7 +155,7 @@ class SourceRetryTests(unittest.TestCase):
         self.assertEqual(self.owner_messages, [])
 
     def test_schema_version_is_13_and_steps_have_retry_columns(self) -> None:
-        self.assertEqual(self.store.status_summary()["schema_version"], 13)
+        self.assertEqual(self.store.status_summary()["schema_version"], 14)
         with self.store._connection() as connection:
             columns = {row["name"] for row in connection.execute("PRAGMA table_info(work_steps)").fetchall()}
         self.assertTrue({"attempts", "retry_after"} <= columns)
