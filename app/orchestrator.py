@@ -91,6 +91,7 @@ _WEB_SEARCH_PLANNER_PROMPT = """Ты — локальный маршрутиза
 Передавай минимальную публичную поисковую фразу, не копируй сообщение целиком. Не включай токены, пароли, email, телефоны, личные идентификаторы, точные адреса, локальные пути, содержимое переписки, профиль владельца или сведения о частном лице.
 Если безопасный запрос нельзя составить или не хватает обязательного параметра — выбери ask. Для погоды не определяй город по IP, устройству или истории; без явно названного города спроси его.
 Обычный вопрос о времени ПК не требует поиска: приложение передаст системные часы, часовой пояс, UTC/GMT и MSK. Если пользователь прямо просит проверить время в Интернете, ищи актуальный публичный источник.
+Поиск нужен для сравнения сервисов или тарифов, цен, условий, требований площадок и любых сведений, которые могли измениться; на такие вопросы выбирай search, а не answer.
 Не придумывай результаты и источники. Приложение проверит запрос, приватность, лимит и провайдера и сообщит фактический статус."""
 
 
@@ -435,8 +436,11 @@ class Orchestrator:
                 reply="Для запроса погоды укажите город. Я не определяю местоположение по IP или устройству и не сохраняю его отдельно.",
                 search_status="asked",
             )
-        plan = self._plan_search(text, session_key)
         explicit_search = _WEB_SEARCH_EXPLICIT_RE.search(text) is not None
+        plan = self._plan_search(text, session_key)
+        if explicit_search and plan.action == "answer":
+            # One more planning round with the owner's request stated: search or ask, never a plain answer.
+            plan = self._plan_search(text, session_key, force_search=True)
         if explicit_search and plan.action == "answer":
             plan = _SearchPlan(
                 "ask",
@@ -636,9 +640,18 @@ class Orchestrator:
             return True
         return False
 
-    def _plan_search(self, text: str, session_key: str, *, channel: Channel = Channel.LOCAL) -> _SearchPlan:
+    def _plan_search(
+        self, text: str, session_key: str, *, channel: Channel = Channel.LOCAL, force_search: bool = False
+    ) -> _SearchPlan:
+        system = _WEB_SEARCH_PLANNER_PROMPT
+        if force_search:
+            # The owner asked for a search explicitly: the model must choose search or ask, never answer.
+            system += (
+                "\nПользователь прямо попросил поиск. Верни только {\"action\":\"search\",\"query\":\"...\"} "
+                "с минимальной публичной фразой или {\"action\":\"ask\",\"question\":\"...\"}."
+            )
         messages = [
-            {"role": "system", "content": _WEB_SEARCH_PLANNER_PROMPT},
+            {"role": "system", "content": system},
             {"role": "user", "content": text},
         ]
         try:

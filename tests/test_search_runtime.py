@@ -297,7 +297,8 @@ class SearchRuntimeTests(unittest.TestCase):
         self.assertIn("ограниченного публичного веб-поиска", model.calls[0][0]["content"])
 
     def test_failed_explicit_search_planning_asks_instead_of_sending_raw_message(self) -> None:
-        model = SequenceModel('{"action":"answer"}')
+        # Both planning rounds answer without a search: the raw message is never sent as the query.
+        model = SequenceModel('{"action":"answer"}', '{"action":"answer"}')
         provider = FixtureProvider(*self.results)
         fetcher = FixtureFetcher()
         orchestrator = self.make_orchestrator(model, provider, fetcher)
@@ -312,7 +313,31 @@ class SearchRuntimeTests(unittest.TestCase):
         self.assertIn("безопасную публичную поисковую фразу", result.reply)
         self.assertEqual(provider.requests, [])
         self.assertEqual(fetcher.calls, [])
-        self.assertEqual(len(model.calls), 1)
+        # The second planning round is the forced one; it still never sends the raw message.
+        self.assertEqual(len(model.calls), 2)
+        self.assertIn("прямо попросил поиск", model.calls[1][0]["content"])
+
+    def test_explicit_search_answered_first_is_searched_on_the_second_planning_round(self) -> None:
+        model = SequenceModel(
+            '{\"action\":\"answer\"}',
+            '{\"action\":\"search\",\"query\":\"раздел для авторов издательства\"}',
+            "Условия описаны в источнике [1].",
+        )
+        provider = FixtureProvider(*self.results)
+        orchestrator = self.make_orchestrator(model, provider, FixtureFetcher())
+
+        result = orchestrator.reply_with_details(
+            Channel.LOCAL, uuid4(), "Найди на сайте раздел для авторов и перескажи условия."
+        )
+
+        self.assertEqual(result.search_status, "completed")
+        self.assertEqual(provider.requests[0].query, "раздел для авторов издательства")
+
+    def test_planner_prompt_tells_the_model_to_search_for_comparisons_and_prices(self) -> None:
+        from app.orchestrator import _WEB_SEARCH_PLANNER_PROMPT
+
+        self.assertIn("сравнения сервисов", _WEB_SEARCH_PLANNER_PROMPT)
+        self.assertIn("выбирай search, а не answer", _WEB_SEARCH_PLANNER_PROMPT)
 
     def test_generic_remote_chat_details_do_not_implicitly_run_search(self) -> None:
         model = SequenceModel("Remote reply.")
