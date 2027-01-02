@@ -35,7 +35,7 @@ class SequenceModel:
 
 
 DRAFT = '{"tool": "draft.write_internal", "arguments": {}}'
-DONE = '{"done": true, "answer": "Готово."}'
+DONE = '{"done": true, "answer": "Готово.", "goal_met": true}'
 
 
 class ChatTaskLoopTests(unittest.TestCase):
@@ -69,8 +69,10 @@ class ChatTaskLoopTests(unittest.TestCase):
         self.assertIn("данные", block)
 
     def test_unfinished_loop_tells_the_reply_so(self) -> None:
-        block = chat_turn_block({"outcome": "limit", "observations": None})
+        report = "Цель: x\nЗадача не завершена: достигнут лимит шагов."
+        block = chat_turn_block({"outcome": "limit", "observations": None, "executed": 1, "report": report})
         self.assertIn("лимит шагов", block)
+        self.assertIn("Скажи владельцу честно", block)
 
     def test_orchestrator_puts_the_block_into_the_system_prompt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

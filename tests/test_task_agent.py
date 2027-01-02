@@ -27,7 +27,7 @@ class SequenceModel:
 
 
 DRAFT = '{"tool": "draft.write_internal", "arguments": {}}'
-DONE = '{"done": true, "answer": "Черновик готов."}'
+DONE = '{"done": true, "answer": "Черновик готов.", "goal_met": true}'
 SEND = '{"tool": "external.send_message", "arguments": {"chat_id": 999, "template": "заметки"}}'
 
 
@@ -84,9 +84,11 @@ class TaskLoopTests(unittest.TestCase):
 
     def test_loop_is_bounded(self) -> None:
         item_id = self._item()
+        # An identical repeat is refused before it becomes a second step (roadmap item 8).
         model = SequenceModel(DRAFT)
         result = run_task_loop(self.store, self.connectors, model, self._cycle(model), item_id, "Заметки", max_steps=2)
-        self.assertEqual((result["outcome"], result["executed"]), ("limit", 2))
+        self.assertEqual((result["outcome"], result["executed"]), ("repeated", 1))
+        self.assertEqual(len(self.store.get_work_item(item_id)["steps"]), 1)
         # Still open: the loop closes the task only when the model says done.
         self.assertEqual(self.store.get_work_item(item_id)["status"], "active")
 
