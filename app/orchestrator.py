@@ -182,7 +182,7 @@ class Orchestrator:
         skill_reply, text, block = self._skill_for_turn(text, session_key)
         if skill_reply is not None:
             return ChatReply(reply=skill_reply, search_status="not_used")
-        task_block = self._run_task_loop(text)
+        task_block = self._run_task_loop(text, session_key)
         token = _SKILL_BLOCK.set(block)
         task_token = _TASK_BLOCK.set(task_block)
         try:
@@ -191,7 +191,7 @@ class Orchestrator:
             _TASK_BLOCK.reset(task_token)
             _SKILL_BLOCK.reset(token)
 
-    def _run_task_loop(self, text: str) -> str | None:
+    def _run_task_loop(self, text: str, session_key: str | None = None) -> str | None:
         """Let the model plan steps for this turn; the reply block carries what the steps found.
 
         Never raises: a loop failure must not break plain chat.
@@ -199,9 +199,13 @@ class Orchestrator:
         if self.task_loop is None:
             return None
         try:
-            from .task_agent import chat_turn_block
+            from .task_agent import CHAT_SESSION, chat_turn_block
 
-            return chat_turn_block(self.task_loop(text))
+            token = CHAT_SESSION.set(session_key)  # tasks made in this turn reply to this chat session
+            try:
+                return chat_turn_block(self.task_loop(text))
+            finally:
+                CHAT_SESSION.reset(token)
         except Exception:  # noqa: BLE001 - the chat answer still goes out without the loop
             logger.warning("Chat task loop failed; answering without it.")
             return None

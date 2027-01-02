@@ -24,6 +24,7 @@ from xml.etree import ElementTree
 from .skills import NAME_RE as SKILL_NAME_RE
 from .task_files import MAX_TASK_FILE_BYTES, check_content, check_file_name
 from .trusted_apps import check_app, check_args
+from .reminders import check_reminder
 from .web_read import check_url
 from .search_provider import SearchRequest
 
@@ -47,6 +48,7 @@ STEP_KINDS_WITH_PARAMS = frozenset(
         "app.run",
         "web.search",
         "web.read",
+        "reminder.create",
         "source.read_connector",
         "external.send_message",
         "memory.task_write",
@@ -391,6 +393,9 @@ class ConnectorRegistry:
             return None
         if not isinstance(params, dict):
             raise ValueError("This action needs parameters.")
+        if action_kind == "reminder.create":
+            # Planning-time check: text, and a local time in the future within a year. The send is a later step.
+            return check_reminder(params)
         if action_kind == "web.read":
             # One public page by address; the address is checked again when the page is fetched.
             if set(params) - {"url"}:

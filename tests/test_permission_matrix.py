@@ -38,6 +38,8 @@ class PermissionMatrixTests(unittest.TestCase):
                 "memory.propose",
                 "web.search",
                 "web.read",  # one public page, text only (roadmap stage 2)
+                "reminder.create",  # a reminder back to the request's channel; the send is a task step
+                "reminder.send",
                 "source.read_connector",
                 "app.run",  # roadmap 18: trusted programs, one owner approval per run
                 "connector.call",

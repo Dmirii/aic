@@ -48,7 +48,8 @@ class StepKindCatalogTests(unittest.TestCase):
         # connector.call is the generic kind for the planner; the owner's form lists only hand-picked kinds.
         # app.run is proposed by the model only (roadmap 18), so it is not in the owner's form either.
         # web.read is proposed by the model only (not in the owner's form); its checks are in test_web_read.py.
-        self.assertEqual(set(required) | {"connector.call", "app.run", "web.read"}, STEP_KINDS_WITH_PARAMS)
+        # web.read and reminder.create are proposed by the model only; their checks are in their own tests.
+        self.assertEqual(set(required) | {"connector.call", "app.run", "web.read", "reminder.create"}, STEP_KINDS_WITH_PARAMS)
         for kind, names in required.items():
             with self.subTest(kind=kind):
                 fields = {field["name"] for field in self.catalog[kind]["fields"]}

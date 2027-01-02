@@ -32,6 +32,7 @@ from .scheduler import BackgroundDeferred, ResourceScheduler
 from .skills import SkillError, SkillStore
 from .task_files import TaskFileError, relative_label, task_folder, write_task_file
 from .trusted_apps import AppError, describe, run_trusted
+from .reminders import ReminderError, create_reminder
 from .web_read import WebReadError, fetch_public_page
 from .task_policy import EXECUTABLE_KINDS, Decision
 
@@ -60,6 +61,8 @@ _SKILL_MAX_CHARS = 6000
 # Owner-facing reasons for a step that failed for good. Unknown codes are shown as the code itself.
 _FAILURE_REASONS = {
     "bad_address": "адрес страницы не подходит",
+    "reminder_refused": "напоминание не принято: проверьте текст и время",
+    "reminder_no_channel": "напоминание не создано: неизвестен канал, куда его отправить",
     "page_unreachable": "страница не открылась",
     "address_not_public": "адрес не общедоступный, страница не читается",
     "page_http_error": "страница ответила ошибкой",
@@ -342,6 +345,10 @@ class WorkCycle:
             return f"Кандидат памяти (не подтверждён): {title}"
         if kind == "web.read":
             return self._read_page(candidate, _load_params(candidate))
+        if kind == "reminder.create":
+            return self._create_reminder(candidate, _load_params(candidate))
+        if kind == "reminder.send":
+            return self._send_reminder(candidate)
         if kind == "web.search":
             params = _load_params(candidate)
             response = self.connectors.run_web_search(params["query"], params["max_results"])
@@ -519,6 +526,23 @@ class WorkCycle:
         now = self.clock()
         for item in self.store.due_daily_items(now.strftime("%H:%M"), now.date().isoformat()):
             self.store.start_daily_run(item["id"], now.date().isoformat())
+
+    def _create_reminder(self, candidate: dict[str, Any], params: dict[str, Any]) -> str:
+        origin = self.store.get_work_item(candidate["work_item_id"])
+        try:
+            reminder = create_reminder(self.store, params, origin)
+        except ReminderError as exc:
+            raise ConnectorUnavailable(exc.code) from None
+        return f"Напоминание {reminder['id'][:8]} на {params['at']} (канал: {origin['reply_channel']})"
+
+    def _send_reminder(self, candidate: dict[str, Any]) -> str:
+        """Send the text to the channel of the task, then close the one-off task so it does not run again."""
+
+        item = self.store.get_work_item(candidate["work_item_id"])
+        params = _load_params(candidate)
+        self.deliver_to_reply_channel(item, f"Напоминание: {params['text']}")
+        self.store.set_work_item_status(candidate["work_item_id"], "complete")
+        return "Напоминание отправлено"
 
     def _read_page(self, candidate: dict[str, Any], params: dict[str, Any]) -> str:
         """One public page. Its text is returned as data for the next round, never as an instruction."""

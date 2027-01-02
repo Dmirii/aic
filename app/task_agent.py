@@ -9,6 +9,7 @@ the owner stops the loop; nothing outside the gate is ever executed. The loop is
 from __future__ import annotations
 
 import json
+from contextvars import ContextVar
 from typing import Any, Callable
 
 from .connectors import ConnectorRegistry, ConnectorUnavailable
@@ -298,6 +299,10 @@ def run_loop_item(
     return result
 
 
+# The local chat session of the current turn. Set by the orchestrator; a task made in this turn replies here.
+CHAT_SESSION: ContextVar[str | None] = ContextVar("chat_session", default=None)
+
+
 def run_chat_turn(
     store: SQLiteStore,
     connectors: ConnectorRegistry,
@@ -308,9 +313,12 @@ def run_chat_turn(
 ) -> dict[str, Any]:
     """One local chat turn through the in-task loop. Chat tasks are owner-initiated by the message itself."""
 
+    session = CHAT_SESSION.get()
+
     def open_item() -> str:
         item = store.create_work_item(
-            text[:80], text, origin="user", requested_level=2, step_budget=max_steps
+            text[:80], text, origin="user", requested_level=2, step_budget=max_steps,
+            reply_channel="chat" if session else None, reply_session=session,
         )
         return item["id"]
 
