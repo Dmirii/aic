@@ -15,7 +15,7 @@ import json
 from datetime import datetime
 from typing import Any
 
-from .goal_planner import check_plan, plan_goal
+from .goal_planner import check_plan, plan_goal_detailed
 from .task_templates import TaskTemplate
 
 GOAL_MAX_CHARS = 400
@@ -28,6 +28,9 @@ def describe_goal_result(result: dict[str, Any]) -> str:
     if status == "awaiting_approval":
         short = str(result.get("work_item_id", ""))[:8]
         steps = "\n".join(f"{number}. {title}" for number, title in enumerate(result.get("steps", []), 1))
+        if not steps:
+            steps = "Шаги Айк составит сам в ходе работы, в пределах одобренного уровня."
+
         return (
             f"Задача «{result.get('title', '')}» создана и ждёт вашего решения.\n"
             f"Расписание: {result.get('schedule_label') or 'разовый запуск'}\n"
@@ -67,6 +70,35 @@ def decide_goal_plan(store: Any, prefix: str, approve: bool) -> str:
     if approve:
         return f"Задача «{title}» одобрена. Шаги будут выполняться в пределах одобренного уровня."
     return f"Задача «{title}» отклонена. Она не будет выполняться."
+
+
+LOOP_STEP_BUDGET = 10  # steps the model may propose for one loop goal before the task pauses
+
+
+def _loop_goal(store: Any, goal: str) -> dict[str, Any]:
+    """A goal without a template: a loop-mode task that waits for the owner's approval of its scope."""
+
+    item = store.create_work_item(
+        goal[:80],
+        goal,
+        origin="aic",
+        requested_level=2,
+        step_budget=LOOP_STEP_BUDGET,
+        owner_approval_required=True,
+        reply_channel=reply_target_var.get()[0],
+        reply_session=reply_target_var.get()[1],
+        execution="loop",
+    )
+    store.request_work_item_scope(item["id"])
+    return {
+        "status": "awaiting_approval",
+        "work_item_id": item["id"],
+        "title": goal[:80],
+        "requested_level": 2,
+        "schedule_label": None,
+        "steps": [],
+        "source": "loop",
+    }
 
 
 def _propose(store: Any, goal: str, template_id: str | None, missing: list[str], gap_limit: int) -> dict[str, Any]:
@@ -115,7 +147,10 @@ def submit_goal(
     goal = (goal or "").strip()
     if not goal or len(goal) > GOAL_MAX_CHARS:
         raise ValueError(f"Цель: от 1 до {GOAL_MAX_CHARS} символов.")
-    plan = plan_goal(goal, templates, model, registry=registry)
+    plan, no_template = plan_goal_detailed(goal, templates, model, registry=registry)
+    if plan is None and no_template:
+        # v14 (roadmap stage 2): the model found no template, so it plans the steps inside the task loop.
+        return _loop_goal(store, goal)
     if plan is None:
         return _propose(store, goal, None, ["Нет шаблона, подходящего под эту цель."], gap_limit)
     steps, missing, level = check_plan(plan, registry)

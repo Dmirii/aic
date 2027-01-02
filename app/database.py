@@ -17,7 +17,7 @@ from .channels import Channel
 from .model_provider import validate_model_name
 
 
-_SCHEMA_VERSION = 13
+_SCHEMA_VERSION = 14
 _FTS_TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 _CREDENTIAL_KEY_RE = re.compile(
     r"(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
@@ -450,7 +450,7 @@ def _has_external_read_before(connection: sqlite3.Connection, work_item_id: str,
     ).fetchall()
     for row in rows:
         kind = row["action_kind"]
-        if kind in ("web.search", "source.read_connector"):
+        if kind in ("web.search", "web.read", "source.read_connector"):
             return True
         if kind == "connector.call":
             try:
@@ -664,6 +664,12 @@ class SQLiteStore:
                 connection.execute(
                     "ALTER TABLE work_items ADD COLUMN money_budget INTEGER NOT NULL DEFAULT 0 "
                     "CHECK (money_budget >= 0)"
+                )
+            if "execution" not in columns:
+                # v14: 'steps' = planned steps from a template or the plan; 'loop' = the model proposes steps in the task loop.
+                connection.execute(
+                    "ALTER TABLE work_items ADD COLUMN execution TEXT NOT NULL DEFAULT 'steps' "
+                    "CHECK (execution IN ('steps', 'loop'))"
                 )
 
     @staticmethod
@@ -2740,7 +2746,10 @@ class SQLiteStore:
         owner_approval_required: bool = False,
         reply_channel: str | None = None,
         reply_session: str | None = None,
+        execution: str = "steps",
     ) -> dict[str, Any]:
+        if execution not in ("steps", "loop"):
+            raise ValueError("Unknown execution mode.")
         if origin not in self._WORK_ORIGINS:
             raise ValueError("Unknown work origin.")
         if reply_channel not in (None, "chat", "telegram", "mailru"):
@@ -2784,10 +2793,10 @@ class SQLiteStore:
                     """INSERT INTO work_items
                        (id, origin, parent_id, title, goal, requested_level, approved_level, status,
                         priority, step_budget, steps_used, money_budget, created_at, updated_at, reply_channel,
-                        reply_session)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)""",
+                        reply_session, execution)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)""",
                     (item_id, origin, parent_id, title, goal, requested_level, approved_level, status,
-                     priority, step_budget, money_budget, timestamp, timestamp, reply_channel, reply_session),
+                     priority, step_budget, money_budget, timestamp, timestamp, reply_channel, reply_session, execution),
                 )
         return self.get_work_item(item_id)  # type: ignore[return-value]
 
@@ -2836,7 +2845,8 @@ class SQLiteStore:
                 count = connection.execute(
                     "SELECT COUNT(*) FROM work_steps WHERE work_item_id = ?", (work_item_id,)
                 ).fetchone()[0]
-                if count == 0:
+                # A loop item plans its steps while it runs, so it may be approved without any step.
+                if count == 0 and item["execution"] != "loop":
                     raise ValueError("A work item needs at least one step before approval.")
                 connection.execute(
                     "UPDATE work_items SET status = 'awaiting_approval', updated_at = ? WHERE id = ?",
@@ -3369,6 +3379,28 @@ class SQLiteStore:
                     (timestamp, timestamp, work_item_id, work_item_id, work_item_id),
                 )
         return cursor.rowcount == 1
+
+    def open_step_count(self, work_item_id: str) -> int:
+        """Steps that are not finished yet (waiting, held, authorized or running)."""
+        with self._connection() as connection:
+            return int(connection.execute(
+                "SELECT COUNT(*) FROM work_steps WHERE work_item_id = ? AND status NOT IN ('done', 'failed', 'cancelled')",
+                (work_item_id,),
+            ).fetchone()[0])
+
+    def list_loop_items_to_run(self, work_item_id: str | None = None) -> list[dict[str, Any]]:
+        """Active loop-mode tasks (owner-approved), oldest first. Optionally one item only."""
+
+        clause = "AND id = ?" if work_item_id else ""
+        args: tuple[Any, ...] = (work_item_id,) if work_item_id else ()
+        with self._connection() as connection:
+            rows = connection.execute(
+                f"""SELECT id, title, goal, reply_channel, reply_session FROM work_items
+                    WHERE status = 'active' AND execution = 'loop' {clause}
+                    ORDER BY created_at""",
+                args,
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def prior_step_results(self, work_item_id: str, position: int, limit: int = 5) -> list[dict[str, Any]]:
         """Results of finished earlier steps of the same task, oldest first."""

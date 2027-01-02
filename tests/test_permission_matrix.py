@@ -37,6 +37,7 @@ class PermissionMatrixTests(unittest.TestCase):
                 "journal.write",
                 "memory.propose",
                 "web.search",
+                "web.read",  # one public page, text only (roadmap stage 2)
                 "source.read_connector",
                 "app.run",  # roadmap 18: trusted programs, one owner approval per run
                 "connector.call",

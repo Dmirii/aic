@@ -201,7 +201,18 @@ def _checked_source(raw: dict[str, Any] | None, registry: Any) -> dict[str, Any]
 
 
 def plan_goal(goal: str, templates: dict[str, TaskTemplate], model: Any = None, registry: Any = None) -> GoalPlan | None:
-    """Return a plan chosen by the local model, or None.
+    """Return a plan chosen by the local model, or None."""
+
+    return plan_goal_detailed(goal, templates, model, registry)[0]
+
+
+def plan_goal_detailed(
+    goal: str, templates: dict[str, TaskTemplate], model: Any = None, registry: Any = None
+) -> tuple[GoalPlan | None, bool]:
+    """Return (plan, model_said_no_template).
+
+    The second value is True only when the model answered validly and named no template. A model that is
+    unavailable or answers badly gives (None, False): the goal is not sent to the loop on a broken model.
 
     AIC works through the model (owner decision, 28.12.2026): without a valid model answer
     there is no plan, so the goal becomes a gap proposal. The text of the goal only supplies
@@ -210,15 +221,16 @@ def plan_goal(goal: str, templates: dict[str, TaskTemplate], model: Any = None, 
     """
 
     sources = registry.read_sources() if registry is not None else []
-    choice = _validated_model_choice(_ask_model(goal, templates, model, sources), templates)
+    data = _ask_model(goal, templates, model, sources)
+    choice = _validated_model_choice(data, templates)
     if choice is None:
-        return None
+        return None, isinstance(data, dict) and data.get("template") is None
     template = templates[choice["template"]]
     source_choice = None
     if template_reads_source(template):
         source_choice = _checked_source(choice["source"], registry)
         if source_choice is None:
-            return None
+            return None, False
     # Schedule words written in the goal are fixed data ("вторник" = 2, "10:00" = 10:00) and win.
     # The model's time and weekdays are used only when the goal does not state them.
     time = _time_from_text(goal) or choice["time"] or template.schedule_default_time
@@ -227,9 +239,10 @@ def plan_goal(goal: str, templates: dict[str, TaskTemplate], model: Any = None, 
         weekdays = None  # a day rule needs a start time
     # Topic order: the model's topic, then the template's default, then the goal text itself.
     topic = choice["topic"] or template.default_topic or goal.strip()[:MAX_TOPIC_CHARS] or None
-    return GoalPlan(
+    plan = GoalPlan(
         template=template, time=time, weekdays=weekdays, source="model", topic=topic, source_choice=source_choice
     )
+    return plan, False
 
 
 _SETUP_HINTS = {
