@@ -201,7 +201,7 @@ WorkCycleRunner (фон, только при включённом цикле, п
 - MCP-клиент или MCP-сервер.
 - Загрузчик Agent Skills и каталог `skills/`.
 - Формальные интерфейсы для хранилища и локальных файлов; зависимости пока передаются конкретными классами. Канальные адаптеры уже вынесены за lifecycle-менеджер.
-- Shell, filesystem-write, MCP и любые общие/model-call инструменты по-прежнему запрещены `PolicyGate`. Web search — отдельная typed capability: локальный web-чат требует явного выбора SearXNG, а Telegram дополнительно требует `AIC_TELEGRAM_WEB_SEARCH_ENABLED=true` и явного поискового запроса; Mail.ru search/send — отдельный узкий сценарий; Yandex Mail — фоновый read-only preflight и явные read endpoints для содержимого; Yandex Disk — только фиксированные on-demand read endpoints; три slash-команды. Ни одна возможность не открывает общий инструментальный шлюз.
+- Общий shell, filesystem-write, MCP и любые общие инструменты по-прежнему запрещены `PolicyGate`; доверенные программы (`app.run`) — узкое исключение из списка владельца с одобрением каждого запуска. Web search — отдельная typed capability: локальный web-чат требует явного выбора SearXNG, а Telegram дополнительно требует `AIC_TELEGRAM_WEB_SEARCH_ENABLED=true` и явного поискового запроса; Mail.ru search/send — отдельный узкий сценарий; Yandex Mail — фоновый read-only preflight и явные read endpoints для содержимого; Yandex Disk — только фиксированные on-demand read endpoints; три slash-команды. Ни одна возможность не открывает общий инструментальный шлюз.
 
 ## 4. Целевая схема расширения
 

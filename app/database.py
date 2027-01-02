@@ -3350,6 +3350,26 @@ class SQLiteStore:
                 )
         return cursor.rowcount == 1
 
+    def complete_item_goal_met(self, work_item_id: str) -> bool:
+        """The model confirmed the goal: a one-off task closes even if an earlier failed step was replaced.
+
+        Failed steps stay in the record. Steps that still wait (approval, held, running) keep the task open.
+        """
+
+        timestamp = _now()
+        with self._connection() as connection:
+            with connection:
+                cursor = connection.execute(
+                    """UPDATE work_items SET status = 'completed', completed_at = ?, updated_at = ?
+                       WHERE id = ? AND status = 'active' AND schedule_time IS NULL
+                         AND EXISTS (SELECT 1 FROM work_steps WHERE work_item_id = ? AND status = 'done')
+                         AND NOT EXISTS (
+                             SELECT 1 FROM work_steps WHERE work_item_id = ? AND status NOT IN ('done', 'failed')
+                         )""",
+                    (timestamp, timestamp, work_item_id, work_item_id, work_item_id),
+                )
+        return cursor.rowcount == 1
+
     def prior_step_results(self, work_item_id: str, position: int, limit: int = 5) -> list[dict[str, Any]]:
         """Results of finished earlier steps of the same task, oldest first."""
 

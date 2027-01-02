@@ -166,7 +166,7 @@ def run_task_loop(
             goal_met, missing = _goal_verdict(raw)
             if goal_met is True:
                 if work_item_id is not None:
-                    store.complete_item_if_done(work_item_id)
+                    store.complete_item_goal_met(work_item_id)
                 return finish("done", answer=answer, goal_met=True)
             tentative = answer  # not finished yet: the model must check the goal again
             continue
