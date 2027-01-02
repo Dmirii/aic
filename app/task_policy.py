@@ -54,6 +54,12 @@ ACTION_RULES: dict[str, ActionRule] = {
     "web.search": ActionRule(
         TaskLevel.CONFIRMED_ACTION, summary="Public web search through registered connectors; raw result kept 30 days"
     ),
+    "reminder.create": ActionRule(
+        TaskLevel.CONFIRMED_ACTION, summary="Create a reminder that is sent back to the channel the request came from"
+    ),
+    "reminder.send": ActionRule(
+        TaskLevel.CONFIRMED_ACTION, summary="Send a reminder to the owner in the channel the request came from"
+    ),
     "web.read": ActionRule(
         TaskLevel.CONFIRMED_ACTION, summary="Read one public web page (text only); the page is external data, kept 30 days"
     ),
@@ -83,6 +89,8 @@ EXECUTABLE_KINDS: frozenset[str] = frozenset(
         "memory.task_write",
         "web.search",
         "web.read",
+        "reminder.create",
+        "reminder.send",
         "source.read_connector",
         "external.send_message",
         "connector.call",
