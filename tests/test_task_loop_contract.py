@@ -11,6 +11,7 @@ from app.artifacts import ArtifactStore
 from app.connectors import ConnectorRegistry
 from app.database import SQLiteStore
 from app.task_agent import run_chat_turn
+from app.tool_registry import PROPOSABLE_TOOLS
 from app.work_cycle import WorkCycle
 from tests.test_chat_task_loop import DONE, SequenceModel
 
@@ -22,7 +23,23 @@ class LoopContractTests(unittest.TestCase):
     def test_instruction_names_every_field_the_code_reads(self) -> None:
         for field in FIELDS_READ_BY_CODE:
             with self.subTest(field=field):
-                self.assertIn(f'"{field}"', task_agent._SYSTEM)
+                self.assertIn(f'"{field}"', task_agent._system_prompt(ConnectorRegistry()))
+
+    def test_instruction_lists_each_tool_with_its_arguments(self) -> None:
+        prompt = task_agent._system_prompt(ConnectorRegistry())
+        for name, spec in PROPOSABLE_TOOLS.items():
+            with self.subTest(tool=name):
+                self.assertIn(f"- {name}:", prompt)
+                for arg in spec.arguments:
+                    self.assertIn(arg, prompt)
+
+    def test_trusted_programs_are_named_by_id_only_never_by_path(self) -> None:
+        connectors = ConnectorRegistry()
+        connectors.trusted_apps = {"py": "C:/Python/python.exe"}
+        prompt = task_agent._system_prompt(connectors)
+        self.assertIn("py", prompt)
+        self.assertNotIn("C:/Python", prompt)
+        self.assertIn("Доверенных программ нет", task_agent._system_prompt(ConnectorRegistry()))
 
     def test_done_answer_and_verdict_read_the_named_fields(self) -> None:
         raw = '{"done": true, "answer": "Готово.", "goal_met": false, "missing": "нет таблицы"}'
